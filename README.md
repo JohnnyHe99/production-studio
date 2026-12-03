@@ -1,6 +1,14 @@
 # STUDIO · 制片工作台
 
+[한국어 안내](README.ko.md) · [Figma 设计与导入说明](docs/FIGMA.zh-CN.md)
+
 给独立视频制作人的第一版网页工作台。首页先显示需要推进的任务，再显示所有项目的阶段。本版本把 Figma 中的项目创建流程实现为可以编辑、保存、导出和恢复的数据操作。
+
+- [网页版](https://johnny-production-studio.stellium-9574.chatgpt.site)：当前为私人访问，访问权限独立于 GitHub 仓库。
+- [Figma 策划与交互设计](https://www.figma.com/design/YrdKGl8X7TleTn9QhjWmS5)：中文与韩文页面分开；GitHub 上传不会自动改变 Figma 的分享权限。
+- [当前实现与设计范围](docs/PROJECT_STATUS.zh-CN.md)：区分可用功能、原型演示和后续智能体开发。
+
+![工作台桌面截图：匿名测试数据](docs/screenshots/home-desktop.png)
 
 ## 当前可用
 
@@ -61,6 +69,12 @@ npm run test:browser
 - `dist/i18n.mjs`：中韩文界面文案。
 - `dist/style.css`：桌面与手机样式。
 - `tests/`：数据与真实浏览器交互测试。
+- `design/figma-plugin/`：中韩文项目详情和新建项目流程的完整本地导入插件。
+- `design/authoring/`：新建项目流程的独立源代码片段。
+- `design/archive/`：早期插件备份和 v1 策划预览，仅作历史参考。
+- `docs/`：实现状态、Figma 页面索引与网页截图。
 - `.openai/hosting.json`：本私有 Site 的发布标识。
 
-源代码已保存在这个目录；课程要求的 GitHub 共享仓库需单独建立并核验链接。
+这是无需打包的静态网页项目，`dist/` 中就是手写源码，必须随仓库保存。`node_modules/`、测试临时结果、浏览器业务备份、重复压缩包和外置磁盘的 `._*` 文件不纳入版本控制。真实客户项目的研究截图没有加入本仓库。
+
+当前仓库是项目源码与设计资料的集合。完整 Figma 编辑文件仍在上述 Figma 链接中；导入插件只重建项目详情和新建项目流程，不包含整个设计文件的全部页面。

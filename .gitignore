@@ -6,3 +6,6 @@ playwright-report/
 .env*
 .openai/local*
 *.tar.gz
+studio-backup-*.json
+studio-original-data.json
+coverage/
