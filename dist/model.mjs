@@ -1,0 +1,41 @@
+export const STORE_KEY='production-studio:data:v1';
+export const DRAFT_KEY='production-studio:draft:v1';
+export const STAGES=['requirements','planning','preparation','shooting','editing','review','delivery','archived'];
+export const uid=()=>globalThis.crypto.randomUUID();
+const text=(v,max=10000)=>typeof v==='string'?v.trim().slice(0,max):'';
+const array=(v,max=500)=>Array.isArray(v)?v.slice(0,max):[];
+const money=v=>v===''||v===null||v===undefined?null:typeof v==='number'&&Number.isFinite(v)&&v>=0?v:typeof v==='string'&&v.trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;
+export const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+'T12:00:00Z'))&&new Date(v+'T12:00:00Z').toISOString().slice(0,10)===v;
+export const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+export function safeURL(value){try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)?u.href:null;}catch{return null;}}
+export function emptyDraft(){return {id:uid(),name:'',client:'',brief:'',referenceText:'',reviewDate:'',deliveryDate:'',currency:'CNY',clientCap:'',unresolved:'',deliverables:[{id:uid(),title:'',seconds:'',aspect:'9:16',platform:''}],tasks:[{id:uid(),title:'',due:'',priority:2}]};}
+export function normalizeProject(p){
+ if(!p||typeof p!=='object'||!text(p.id,100)||!text(p.name,160)||!text(p.brief))throw new Error('INVALID_PROJECT');
+ const f=p.finance||{};
+ return {id:text(p.id,100),name:text(p.name,160),client:text(p.client,160),brief:text(p.brief),stage:STAGES.includes(p.stage)?p.stage:'requirements',
+  referenceText:text(p.referenceText,4000),reviewDate:validDate(p.reviewDate)?p.reviewDate:'',deliveryDate:validDate(p.deliveryDate)?p.deliveryDate:'',unresolved:text(p.unresolved,4000),
+  createdAt:text(p.createdAt,50)||new Date().toISOString(),updatedAt:text(p.updatedAt,50)||new Date().toISOString(),
+  finance:{currency:['CNY','KRW'].includes(f.currency)?f.currency:'CNY',clientCap:money(f.clientCap),contract:money(f.contract),cost:money(f.cost),received:money(f.received),paid:money(f.paid)},
+  deliverables:array(p.deliverables).map(d=>({id:text(d.id,100)||uid(),title:text(d.title,160),seconds:money(d.seconds),aspect:text(d.aspect,40),platform:text(d.platform,80),version:text(d.version,80),status:['planning','editing','review','delivery'].includes(d.status)?d.status:'planning',accepted:d.accepted===true})).filter(d=>d.title),
+  tasks:array(p.tasks).map(t=>({id:text(t.id,100)||uid(),title:text(t.title,200),due:validDate(t.due)?t.due:'',priority:[1,2,3].includes(Number(t.priority))?Number(t.priority):2,done:t.done===true})).filter(t=>t.title)};
+}
+export function fromDraft(d){return normalizeProject({...d,stage:'requirements',finance:{currency:d.currency,clientCap:d.clientCap},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});}
+export function validateDraft(d){
+ if(!text(d.name,160)||!text(d.brief))return 'required';
+ if(d.reviewDate&&d.deliveryDate&&d.reviewDate>d.deliveryDate)return 'dateOrder';
+ if(d.clientCap!==''&&d.clientCap!=null&&money(d.clientCap)===null)return 'badMoney';
+ if(text(d.referenceText,4000).split('\n').map(v=>v.trim()).filter(Boolean).some(v=>!safeURL(v)))return 'badUrl';
+ return null;
+}
+export function normalizeStore(raw){
+ if(!raw||raw.version!==1||!Array.isArray(raw.projects)||raw.projects.length>2000)throw new Error('INVALID_BACKUP');
+ const ids=new Set();const projects=raw.projects.map(normalizeProject);for(const p of projects){if(ids.has(p.id))throw new Error('DUPLICATE_PROJECT');ids.add(p.id);for(const items of [p.tasks,p.deliverables]){const rowIds=new Set();for(const item of items){if(rowIds.has(item.id))throw new Error('DUPLICATE_ITEM');rowIds.add(item.id);}}}
+ return {version:1,projects};
+}
+export function readStore(storage){const raw=storage.getItem(STORE_KEY);return raw===null?{version:1,projects:[]}:normalizeStore(JSON.parse(raw));}
+export function writeStore(storage,data){const normalized=normalizeStore(data);storage.setItem(STORE_KEY,JSON.stringify(normalized));return normalized;}
+export function changeStore(storage,change){const current=readStore(storage);change(current);return writeStore(storage,current);}
+export function commitDraft(storage,d){const err=validateDraft(d);if(err)throw new Error(err);return changeStore(storage,s=>{if(!s.projects.some(p=>p.id===d.id))s.projects.unshift(fromDraft(d));});}
+export function mergeBackup(storage,raw){const incoming=normalizeStore(raw);return changeStore(storage,s=>{const ids=new Set(s.projects.map(p=>p.id));s.projects.push(...incoming.projects.filter(p=>!ids.has(p.id)));});}
+export function finances(p){const {contract,cost,received,paid}=p.finance;return {profit:contract!==null&&cost!==null?contract-cost:null,balance:contract!==null&&received!==null?contract-received:null,cash:received!==null&&paid!==null?received-paid:null};}
+export function rankedTasks(projects){return projects.filter(p=>p.stage!=='archived').flatMap(p=>p.tasks.filter(t=>!t.done).map(t=>({...t,projectId:p.id,projectName:p.name}))).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||a.priority-b.priority||a.title.localeCompare(b.title));}

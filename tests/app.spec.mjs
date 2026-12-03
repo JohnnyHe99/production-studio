@@ -1,0 +1,33 @@
+import {test,expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+const key='production-studio:data:v1';
+async function createExample(page){
+ await page.goto('/');await page.getByRole('button',{name:'建立第一个项目',exact:true}).click();await page.getByRole('button',{name:'填入课堂示例',exact:true}).click();
+ await page.getByLabel('项目名称 · 必填').fill('实际保存测试项目');await page.getByRole('button',{name:'填写交付项与待办',exact:true}).click();
+ await expect(page.locator('[data-video-row]')).toHaveCount(3);await expect(page.locator('[data-task-row]')).toHaveCount(3);
+ await page.locator('[name="task-due-0"]').fill('2026-12-03');await page.getByRole('button',{name:'核对后继续',exact:true}).click();
+ await page.getByRole('button',{name:'确认创建项目',exact:true}).click();await expect(page.locator('.detail-header h1')).toHaveText('实际保存测试项目');
+}
+test('create, refresh, complete a task, return home, and export/restore',async({page,browser})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));await createExample(page);
+ await page.getByRole('checkbox').first().check();await page.reload();await page.getByRole('tab',{name:'下一步任务',exact:true}).click();await expect(page.getByRole('checkbox').first()).toBeChecked();
+ let data=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);expect(data.projects).toHaveLength(1);expect(data.projects[0].stage).toBe('requirements');expect(data.projects[0].deliverables.every(x=>!x.accepted)).toBe(true);
+ await page.getByRole('button',{name:'返回工作台',exact:true}).click();await expect(page.locator('.project-row')).toHaveCount(1);await expect(page.locator('.task-card')).toHaveCount(2);
+ await page.screenshot({path:'test-results/home-desktop.png',fullPage:true});
+ const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'导出备份',exact:true}).first().click();const file=await downloaded;const body=await readFile(await file.path());expect(JSON.parse(body).projects[0].name).toBe('实际保存测试项目');
+ const fresh=await browser.newContext();const other=await fresh.newPage();await other.goto('http://127.0.0.1:4173');await other.locator('#backup-file').setInputFiles({name:'backup.json',mimeType:'application/json',buffer:body});await expect(other.locator('.project-row')).toHaveCount(1);await other.locator('#backup-file').setInputFiles({name:'backup-again.json',mimeType:'application/json',buffer:body});await expect(other.locator('.project-row')).toHaveCount(1);await fresh.close();expect(errors).toEqual([]);
+});
+test('edit project, finance, delivery approval and Korean view on mobile',async({page})=>{
+ await createExample(page);await page.getByRole('tab',{name:'预算与收款',exact:true}).click();await expect(page.locator('.money-grid')).toContainText('暂不计算');
+ await page.getByLabel('已确认合同金额',{exact:true}).fill('30000');await page.getByLabel('预计总制作成本',{exact:true}).fill('18000');await page.getByLabel('累计已收款',{exact:true}).fill('10000');await page.getByLabel('累计已付款',{exact:true}).fill('5000');await page.getByRole('button',{name:'保存修改',exact:true}).click();await expect(page.locator('.money-grid')).toContainText('12,000');await expect(page.locator('.money-grid')).toContainText('20,000');
+ await page.getByRole('button',{name:'编辑项目信息',exact:true}).click();await page.getByRole('combobox',{name:'项目阶段',exact:true}).selectOption('preparation');await page.locator('#editor').getByRole('button',{name:'保存修改',exact:true}).click();await expect(page.locator('.project-meta')).toContainText('拍摄准备');
+ await page.getByRole('tab',{name:'交付清单',exact:true}).click();await page.locator('.list-row').first().getByRole('button',{name:'编辑',exact:true}).click();await page.getByLabel('客户验收已确认',{exact:true}).check();await page.locator('#editor').getByRole('button',{name:'保存修改',exact:true}).click();await expect(page.locator('.stack').first()).toContainText('已验收 1/3');
+ await page.getByRole('button',{name:'한국어',exact:true}).click();await expect(page.getByRole('tab',{name:'납품 목록',exact:true})).toBeVisible();await page.setViewportSize({width:390,height:844});await page.screenshot({path:'test-results/detail-mobile-ko.png',fullPage:true});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
+test('draft survives reload and text is rendered without HTML execution',async({page})=>{
+ await page.goto('/');await page.getByRole('button',{name:'建立第一个项目',exact:true}).click();const title='<img src=x onerror="window.hacked=1">';await page.getByLabel('项目名称 · 必填').fill(title);await page.getByLabel('客户原始需求 · 必填').fill('只要一条视频，其他待确认。');await page.reload();await expect(page.getByLabel('项目名称 · 必填')).toHaveValue(title);await page.getByRole('button',{name:'填写交付项与待办',exact:true}).click();await page.getByRole('button',{name:'核对后继续',exact:true}).click();await page.getByRole('button',{name:'确认创建项目',exact:true}).click();await expect(page.locator('.detail-header h1')).toHaveText(title);expect(await page.evaluate(()=>window.hacked)).toBeUndefined();
+});
+test('unavailable storage reports failure, corrupt saved data is retained',async({page})=>{
+ await page.goto('/');await page.getByRole('button',{name:'建立第一个项目',exact:true}).click();await page.evaluate(()=>{Storage.prototype.setItem=function(){throw new DOMException('Storage full','QuotaExceededError');};});await page.getByLabel('项目名称 · 必填').fill('无法保存');await page.getByLabel('客户原始需求 · 必填').fill('测试');await page.getByRole('button',{name:'填写交付项与待办',exact:true}).click();await expect(page.locator('#toast')).toContainText('保存失败');expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBeNull();
+ await page.reload();await page.evaluate(k=>localStorage.setItem(k,'BROKEN JSON'),key);await page.reload();await expect(page.getByRole('button',{name:'导出原始数据',exact:true})).toBeVisible();expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBe('BROKEN JSON');
+});
