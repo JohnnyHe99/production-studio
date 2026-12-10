@@ -47,6 +47,12 @@ export function readStore(storage){const raw=storage.getItem(STORE_KEY);return r
 export function writeStore(storage,data){const normalized=normalizeStore(data);storage.setItem(STORE_KEY,JSON.stringify(normalized));return normalized;}
 export function changeStore(storage,change){const current=readStore(storage);change(current);return writeStore(storage,current);}
 export function commitDraft(storage,d){const err=validateDraft(d);if(err)throw new Error(err);return changeStore(storage,s=>{if(!s.projects.some(p=>p.id===d.id))s.projects.unshift(fromDraft(d));});}
+export function removeProject(storage,id){
+ return changeStore(storage,s=>{
+  if(!s.projects.some(p=>p.id===id))throw new Error('MISSING_PROJECT');
+  s.projects=s.projects.filter(p=>p.id!==id);
+ });
+}
 export function mergeBackup(storage,raw){const incoming=normalizeStore(raw);return changeStore(storage,s=>{const ids=new Set(s.projects.map(p=>p.id));s.projects.push(...incoming.projects.filter(p=>!ids.has(p.id)));});}
 export function finances(p){const {contract,cost,received,paid}=p.finance;return {profit:contract!==null&&cost!==null?contract-cost:null,balance:contract!==null&&received!==null?contract-received:null,cash:received!==null&&paid!==null?received-paid:null};}
 export function rankedTasks(projects){return projects.filter(p=>p.stage!=='archived').flatMap(p=>p.tasks.filter(t=>!t.done).map(t=>({...t,projectId:p.id,projectName:p.name}))).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||a.priority-b.priority||a.title.localeCompare(b.title));}

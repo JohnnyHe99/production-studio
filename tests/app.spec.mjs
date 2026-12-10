@@ -51,3 +51,30 @@ test('video version changes and editing rollback cancel old acceptance, persist 
  await page.getByRole('button',{name:'한국어',exact:true}).click();await expect(row()).toContainText('재승인 필요');
  const data=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key),p=data.projects[0];expect(p.deliverables[0].accepted).toBe(false);expect(p.deliverables[0].version).toBe('v2');expect(p.deliverables.slice(1).every(v=>!v.needsReacceptance)).toBe(true);expect(p.tasks.every(t=>!t.done)).toBe(true);expect(p.stage).toBe('requirements');expect(p.finance.contract).toBeNull();
 });
+
+for(const lang of ['zh','ko'])test(`project deletion confirmation, cancellation, isolation and backup restoration (${lang})`,async({page})=>{
+ await createExample(page);const deletedUrl=page.url();
+ const first=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).projects[0],key);
+ const other={...first,id:'keep-project',name:'保留项目',tasks:first.tasks.map(t=>({...t,title:'保留 '+t.title})),finance:{...first.finance,contract:50000,cost:20000,received:10000,paid:5000}};
+ await page.locator('#backup-file').setInputFiles({name:'keep.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:1,projects:[other]}))});
+ const before=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+ if(lang==='ko'){await page.getByRole('button',{name:'한국어',exact:true}).click();await page.setViewportSize({width:390,height:844});}
+ const labels=lang==='ko'?{remove:'프로젝트 삭제',confirm:'삭제 확인',cancel:'취소',backup:'백업 내보내기',missing:'프로젝트가 없거나 아직 가져오지 않았습니다.',back:'작업실로 돌아가기'}:{remove:'删除项目',confirm:'确认删除项目',cancel:'取消',backup:'导出备份',missing:'项目不存在或尚未导入。',back:'返回工作台'};
+ const open=()=>page.getByRole('button',{name:labels.remove,exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:labels.remove,exact:true});
+ await open();await expect(dialog).toContainText(first.name);await expect(dialog).toContainText(lang==='ko'?'납품 목록: 3':'交付清单: 3');await expect(dialog).toContainText(lang==='ko'?'다음 할 일: 3':'下一步任务: 3');await expect(dialog.getByRole('button',{name:labels.cancel,exact:true})).toBeFocused();
+ await page.screenshot({path:`test-results/delete-confirm-${lang}.png`,fullPage:true});
+ await dialog.getByRole('button',{name:labels.cancel,exact:true}).click();expect(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key)).toEqual(before);
+ await open();await page.keyboard.press('Escape');await expect(dialog).not.toBeVisible();expect(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key)).toEqual(before);
+ await open();const pendingDownload=page.waitForEvent('download');await dialog.getByRole('button',{name:labels.backup,exact:true}).click();const download=await pendingDownload,backup=await readFile(await download.path());expect(JSON.parse(backup).projects).toEqual(before.projects);
+ await dialog.getByRole('button',{name:labels.confirm,exact:true}).click();await expect(page).toHaveURL(/#home$/);await expect(page.locator('.project-row')).toHaveCount(1);await expect(page.locator('.project-row')).toContainText('保留项目');await expect(page.locator('.stat strong').nth(0)).toHaveText('1');await expect(page.locator('.stat strong').nth(1)).toHaveText('3');
+ await page.reload();expect((await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key)).projects).toEqual([other]);
+ await page.goto(deletedUrl);await expect(page.getByRole('heading',{name:labels.missing,exact:true})).toBeVisible();await page.getByRole('button',{name:labels.back,exact:true}).click();
+ await page.locator('#backup-file').setInputFiles({name:'restore.json',mimeType:'application/json',buffer:backup});await expect(page.locator('.project-row')).toHaveCount(2);expect((await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key)).projects.find(p=>p.id===first.id)).toEqual(first);
+});
+test('failed project deletion stays in the confirmation dialog and does not claim success',async({page})=>{
+ await createExample(page);const before=await page.evaluate(k=>localStorage.getItem(k),key);
+ await page.getByRole('button',{name:'删除项目',exact:true}).click();
+ await page.evaluate(()=>{Storage.prototype.setItem=function(){throw new DOMException('Storage full','QuotaExceededError');};});
+ await page.getByRole('button',{name:'确认删除项目',exact:true}).click();await expect(page.locator('#delete-error')).toContainText('未确认删除成功');await expect(page.getByRole('dialog',{name:'删除项目',exact:true})).toBeVisible();expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBe(before);await expect(page).toHaveURL(/#project\//);
+});

@@ -35,3 +35,19 @@ test('reapproval reminder survives storage and backup; explicit fresh approval c
  const accepted=readStore(fresh).projects[0].deliverables[0];assert.equal(accepted.accepted,true);assert.equal(accepted.needsReacceptance,false);
  assert.equal(readStore(store).projects[0].tasks[0].done,false);assert.equal(readStore(store).projects[0].stage,'requirements');
 });
+
+test('deletion removes only the chosen id and its records, preserving drafts and allowing backup restore',async()=>{
+ const {removeProject,DRAFT_KEY}=await import('../dist/model.mjs');
+ const store=memory(),first=draft(),second=draft();commitDraft(store,first);commitDraft(store,second);
+ changeStore(store,s=>{s.projects.find(p=>p.id===first.id).finance.contract=100000;});
+ store.setItem(DRAFT_KEY,'pending draft');const backup=readStore(store),kept=backup.projects.find(p=>p.id===second.id);
+ removeProject(store,first.id);assert.deepEqual(readStore(store).projects,[kept]);assert.equal(store.getItem(DRAFT_KEY),'pending draft');assert.equal(rankedTasks(readStore(store).projects).length,1);
+ assert.throws(()=>removeProject(store,'missing'));assert.deepEqual(readStore(store).projects,[kept]);
+ mergeBackup(store,backup);assert.equal(readStore(store).projects.length,2);assert.deepEqual(readStore(store).projects.find(p=>p.id===first.id),backup.projects.find(p=>p.id===first.id));
+});
+test('a failed deletion write retains the entire saved project',async()=>{
+ const {removeProject}=await import('../dist/model.mjs');
+ const store=memory(),d=draft();commitDraft(store,d);const before=store.getItem(STORE_KEY);
+ const denied={getItem:store.getItem,setItem:()=>{throw new Error('QuotaExceededError');}};
+ assert.throws(()=>removeProject(denied,d.id));assert.equal(store.getItem(STORE_KEY),before);
+});
