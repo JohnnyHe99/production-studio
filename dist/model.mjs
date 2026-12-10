@@ -1,3 +1,4 @@
+import {normalizeBusiness} from './business.mjs';
 export const STORE_KEY='production-studio:data:v1';
 export const DRAFT_KEY='production-studio:draft:v1';
 export const STAGES=['requirements','planning','preparation','shooting','editing','review','delivery','archived'];
@@ -12,7 +13,7 @@ export function emptyDraft(){return {id:uid(),name:'',client:'',brief:'',referen
 export function normalizeProject(p){
  if(!p||typeof p!=='object'||!text(p.id,100)||!text(p.name,160)||!text(p.brief))throw new Error('INVALID_PROJECT');
  const f=p.finance||{};
- return {id:text(p.id,100),name:text(p.name,160),client:text(p.client,160),brief:text(p.brief),stage:STAGES.includes(p.stage)?p.stage:'requirements',
+ return {phase:p.phase==='business'?'business':'execution',legacy:p.phase==null||p.legacy===true,business:normalizeBusiness(p.business),id:text(p.id,100),name:text(p.name,160),client:text(p.client,160),brief:text(p.brief),stage:STAGES.includes(p.stage)?p.stage:'requirements',
   referenceText:text(p.referenceText,4000),reviewDate:validDate(p.reviewDate)?p.reviewDate:'',deliveryDate:validDate(p.deliveryDate)?p.deliveryDate:'',unresolved:text(p.unresolved,4000),
   aiRun:normalizeAIRun(p.aiRun),createdAt:text(p.createdAt,50)||new Date().toISOString(),updatedAt:text(p.updatedAt,50)||new Date().toISOString(),
   finance:{currency:['CNY','KRW'].includes(f.currency)?f.currency:'CNY',clientCap:money(f.clientCap),contract:money(f.contract),cost:money(f.cost),received:money(f.received),paid:money(f.paid)},
@@ -30,7 +31,7 @@ export function reviseDeliverable(previous,changes){
  next.needsReacceptance=!next.accepted&&(invalidated||previous?.needsReacceptance===true);
  return next;
 }
-export function fromDraft(d){return normalizeProject({...d,stage:'requirements',finance:{currency:d.currency,clientCap:d.clientCap},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});}
+export function fromDraft(d){return normalizeProject({...d,phase:'business',business:{status:'new'},stage:'requirements',finance:{currency:d.currency,clientCap:d.clientCap},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});}
 export function validateDraft(d){
  if(!text(d.name,160)||!text(d.brief))return 'required';
  if(d.reviewDate&&d.deliveryDate&&d.reviewDate>d.deliveryDate)return 'dateOrder';
@@ -55,7 +56,7 @@ export function removeProject(storage,id){
 }
 export function mergeBackup(storage,raw){const incoming=normalizeStore(raw);return changeStore(storage,s=>{const ids=new Set(s.projects.map(p=>p.id));s.projects.push(...incoming.projects.filter(p=>!ids.has(p.id)));});}
 export function finances(p){const {contract,cost,received,paid}=p.finance;return {profit:contract!==null&&cost!==null?contract-cost:null,balance:contract!==null&&received!==null?contract-received:null,cash:received!==null&&paid!==null?received-paid:null};}
-export function rankedTasks(projects){return projects.filter(p=>p.stage!=='archived').flatMap(p=>p.tasks.filter(t=>!t.done).map(t=>({...t,projectId:p.id,projectName:p.name}))).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||a.priority-b.priority||a.title.localeCompare(b.title));}
+export function rankedTasks(projects){return projects.filter(p=>p.phase!=='business'&&p.stage!=='archived').flatMap(p=>p.tasks.filter(t=>!t.done).map(t=>({...t,projectId:p.id,projectName:p.name}))).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||a.priority-b.priority||a.title.localeCompare(b.title));}
 
 function normalizeAIRun(run){
  if(!run||typeof run!=='object')return null;

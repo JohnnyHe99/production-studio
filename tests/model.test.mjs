@@ -9,7 +9,7 @@ test('budget cap is not contract income and unknown differs from zero',()=>{cons
 test('invalid dates and URLs block confirmation',()=>{const d=draft();d.reviewDate='2026-12-20';d.deliveryDate='2026-12-18';assert.equal(validateDraft(d),'dateOrder');d.reviewDate='';d.referenceText='javascript:alert(1)';assert.equal(validateDraft(d),'badUrl');assert.equal(safeURL('data:text/html,test'),null);});
 test('import merges new ids and preserves edited versions',()=>{const store=memory(),d=draft();commitDraft(store,d);const backup=readStore(store);changeStore(store,s=>{s.projects[0].name='手动修改后';});mergeBackup(store,backup);assert.equal(readStore(store).projects[0].name,'手动修改后');assert.equal(readStore(store).projects.length,1);});
 test('corrupt storage and failed writes cannot masquerade as a saved project',()=>{const store=memory();store.setItem(STORE_KEY,'corrupt');assert.throws(()=>commitDraft(store,draft()));assert.equal(store.getItem(STORE_KEY),'corrupt');const denied={getItem:()=>null,setItem:()=>{throw new Error('QuotaExceededError');}};assert.throws(()=>commitDraft(denied,draft()));});
-test('archived and completed work do not appear in homepage priorities',()=>{const store=memory();commitDraft(store,draft());const p=readStore(store).projects[0];assert.equal(rankedTasks([p]).length,1);p.stage='archived';assert.equal(rankedTasks([p]).length,0);p.stage='planning';p.tasks[0].done=true;assert.equal(rankedTasks([p]).length,0);});
+test('archived and completed work do not appear in homepage priorities',()=>{const store=memory();commitDraft(store,draft());const p=readStore(store).projects[0];p.phase='execution';assert.equal(rankedTasks([p]).length,1);p.stage='archived';assert.equal(rankedTasks([p]).length,0);p.stage='planning';p.tasks[0].done=true;assert.equal(rankedTasks([p]).length,0);});
 
 test('revising an approved version or returning to editing requires fresh approval',async()=>{
  const {reviseDeliverable}=await import('../dist/model.mjs');
@@ -41,7 +41,7 @@ test('deletion removes only the chosen id and its records, preserving drafts and
  const store=memory(),first=draft(),second=draft();commitDraft(store,first);commitDraft(store,second);
  changeStore(store,s=>{s.projects.find(p=>p.id===first.id).finance.contract=100000;});
  store.setItem(DRAFT_KEY,'pending draft');const backup=readStore(store),kept=backup.projects.find(p=>p.id===second.id);
- removeProject(store,first.id);assert.deepEqual(readStore(store).projects,[kept]);assert.equal(store.getItem(DRAFT_KEY),'pending draft');assert.equal(rankedTasks(readStore(store).projects).length,1);
+ removeProject(store,first.id);assert.deepEqual(readStore(store).projects,[kept]);assert.equal(store.getItem(DRAFT_KEY),'pending draft');assert.equal(rankedTasks(readStore(store).projects).length,0);
  assert.throws(()=>removeProject(store,'missing'));assert.deepEqual(readStore(store).projects,[kept]);
  mergeBackup(store,backup);assert.equal(readStore(store).projects.length,2);assert.deepEqual(readStore(store).projects.find(p=>p.id===first.id),backup.projects.find(p=>p.id===first.id));
 });

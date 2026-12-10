@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node --env-file-if-exists=.env.local server.mjs",
-    "test": "node --test tests/model.test.mjs tests/agent.test.mjs",
+    "test": "node --test tests/model.test.mjs tests/agent.test.mjs tests/business.test.mjs",
     "test:browser": "playwright test",
     "build": "node scripts/build.mjs"
   },
