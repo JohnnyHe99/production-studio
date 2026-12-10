@@ -31,3 +31,23 @@ test('unavailable storage reports failure, corrupt saved data is retained',async
  await page.goto('/');await page.getByRole('button',{name:'建立第一个项目',exact:true}).click();await page.evaluate(()=>{Storage.prototype.setItem=function(){throw new DOMException('Storage full','QuotaExceededError');};});await page.getByLabel('项目名称 · 必填').fill('无法保存');await page.getByLabel('客户原始需求 · 必填').fill('测试');await page.getByRole('button',{name:'填写交付项与待办',exact:true}).click();await expect(page.locator('#toast')).toContainText('保存失败');expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBeNull();
  await page.reload();await page.evaluate(k=>localStorage.setItem(k,'BROKEN JSON'),key);await page.reload();await expect(page.getByRole('button',{name:'导出原始数据',exact:true})).toBeVisible();expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBe('BROKEN JSON');
 });
+
+test('video version changes and editing rollback cancel old acceptance, persist and allow reapproval',async({page})=>{
+ await createExample(page);await page.getByRole('tab',{name:'交付清单',exact:true}).click();
+ const row=()=>page.locator('.list-row').first();
+ const edit=()=>row().getByRole('button',{name:'编辑',exact:true}).click();
+ const save=()=>page.locator('#editor').getByRole('button',{name:'保存修改',exact:true}).click();
+ const approval=()=>page.getByLabel('客户验收已确认',{exact:true});
+ await edit();await page.getByLabel('当前版本',{exact:true}).fill('v1');await page.getByRole('combobox',{name:'制作状态',exact:true}).selectOption('delivery');await approval().check();await save();
+ await expect(page.locator('.stack').first()).toContainText('已验收 1/3');
+ await edit();await page.getByLabel('当前版本',{exact:true}).fill('v2');await expect(approval()).not.toBeChecked();await expect(approval()).toBeDisabled();await expect(page.locator('#acceptance-notice')).toContainText('保存后将取消原验收');
+ await page.getByRole('button',{name:'取消',exact:true}).click();await expect(row()).toContainText('v1');await expect(page.locator('.stack').first()).toContainText('已验收 1/3');
+ await edit();await page.getByLabel('当前版本',{exact:true}).fill('v2');await page.getByLabel('当前版本',{exact:true}).fill('v1');await expect(approval()).toBeChecked();await expect(approval()).toBeEnabled();
+ await page.getByLabel('当前版本',{exact:true}).fill('v2');await save();await expect(page.locator('#toast')).toContainText('原客户验收已取消');await expect(row()).toContainText('需要重新验收');
+ await page.reload();await expect(row()).toContainText('需要重新验收');await expect(page.locator('.stack').first()).toContainText('已验收 0/3');
+ await page.getByRole('button',{name:'返回工作台',exact:true}).click();await expect(page.locator('.project-row')).toContainText('0/3');
+ await page.getByRole('button',{name:'实际保存测试项目',exact:true}).click();await edit();await expect(approval()).not.toBeChecked();await approval().check();await save();await expect(row().locator('.acceptance-notice')).toHaveCount(0);
+ await edit();await page.getByRole('combobox',{name:'制作状态',exact:true}).selectOption('editing');await expect(approval()).not.toBeChecked();await save();await page.reload();await expect(row()).toContainText('剪辑中');await expect(row()).toContainText('需要重新验收');await expect(page.locator('.stack').first()).toContainText('已验收 0/3');
+ await page.getByRole('button',{name:'한국어',exact:true}).click();await expect(row()).toContainText('재승인 필요');
+ const data=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key),p=data.projects[0];expect(p.deliverables[0].accepted).toBe(false);expect(p.deliverables[0].version).toBe('v2');expect(p.deliverables.slice(1).every(v=>!v.needsReacceptance)).toBe(true);expect(p.tasks.every(t=>!t.done)).toBe(true);expect(p.stage).toBe('requirements');expect(p.finance.contract).toBeNull();
+});

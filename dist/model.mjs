@@ -16,8 +16,19 @@ export function normalizeProject(p){
   referenceText:text(p.referenceText,4000),reviewDate:validDate(p.reviewDate)?p.reviewDate:'',deliveryDate:validDate(p.deliveryDate)?p.deliveryDate:'',unresolved:text(p.unresolved,4000),
   aiRun:normalizeAIRun(p.aiRun),createdAt:text(p.createdAt,50)||new Date().toISOString(),updatedAt:text(p.updatedAt,50)||new Date().toISOString(),
   finance:{currency:['CNY','KRW'].includes(f.currency)?f.currency:'CNY',clientCap:money(f.clientCap),contract:money(f.contract),cost:money(f.cost),received:money(f.received),paid:money(f.paid)},
-  deliverables:array(p.deliverables).map(d=>({id:text(d.id,100)||uid(),title:text(d.title,160),seconds:money(d.seconds),aspect:text(d.aspect,40),platform:text(d.platform,80),version:text(d.version,80),status:['planning','editing','review','delivery'].includes(d.status)?d.status:'planning',accepted:d.accepted===true,origin:d.origin==='ai'?'ai':'manual',evidence:text(d.evidence,500)})).filter(d=>d.title),
+  deliverables:array(p.deliverables).map(d=>({id:text(d.id,100)||uid(),title:text(d.title,160),seconds:money(d.seconds),aspect:text(d.aspect,40),platform:text(d.platform,80),version:text(d.version,80),status:['planning','editing','review','delivery'].includes(d.status)?d.status:'planning',accepted:d.accepted===true,needsReacceptance:d.accepted!==true&&d.needsReacceptance===true,origin:d.origin==='ai'?'ai':'manual',evidence:text(d.evidence,500)})).filter(d=>d.title),
   tasks:array(p.tasks).map(t=>({id:text(t.id,100)||uid(),title:text(t.title,200),due:validDate(t.due)?t.due:'',priority:[1,2,3].includes(Number(t.priority))?Number(t.priority):2,done:t.done===true,origin:t.origin==='ai'?'ai':'manual',reason:text(t.reason,300)})).filter(t=>t.title)};
+}
+// A previous approval cannot carry over to a revised version or a return to editing.
+export function requiresReacceptance(previous,next){
+ return previous?.accepted===true&&(text(previous.version,80)!==text(next.version,80)||(previous.status!==next.status&&next.status==='editing'));
+}
+export function reviseDeliverable(previous,changes){
+ const next={...previous,...changes};
+ const invalidated=requiresReacceptance(previous,next);
+ next.accepted=invalidated?false:next.accepted===true;
+ next.needsReacceptance=!next.accepted&&(invalidated||previous?.needsReacceptance===true);
+ return next;
 }
 export function fromDraft(d){return normalizeProject({...d,stage:'requirements',finance:{currency:d.currency,clientCap:d.clientCap},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});}
 export function validateDraft(d){

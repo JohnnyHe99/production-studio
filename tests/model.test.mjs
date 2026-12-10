@@ -10,3 +10,28 @@ test('invalid dates and URLs block confirmation',()=>{const d=draft();d.reviewDa
 test('import merges new ids and preserves edited versions',()=>{const store=memory(),d=draft();commitDraft(store,d);const backup=readStore(store);changeStore(store,s=>{s.projects[0].name='手动修改后';});mergeBackup(store,backup);assert.equal(readStore(store).projects[0].name,'手动修改后');assert.equal(readStore(store).projects.length,1);});
 test('corrupt storage and failed writes cannot masquerade as a saved project',()=>{const store=memory();store.setItem(STORE_KEY,'corrupt');assert.throws(()=>commitDraft(store,draft()));assert.equal(store.getItem(STORE_KEY),'corrupt');const denied={getItem:()=>null,setItem:()=>{throw new Error('QuotaExceededError');}};assert.throws(()=>commitDraft(denied,draft()));});
 test('archived and completed work do not appear in homepage priorities',()=>{const store=memory();commitDraft(store,draft());const p=readStore(store).projects[0];assert.equal(rankedTasks([p]).length,1);p.stage='archived';assert.equal(rankedTasks([p]).length,0);p.stage='planning';p.tasks[0].done=true;assert.equal(rankedTasks([p]).length,0);});
+
+test('revising an approved version or returning to editing requires fresh approval',async()=>{
+ const {reviseDeliverable}=await import('../dist/model.mjs');
+ const approved={id:'video-a',title:'主片',version:'v1',status:'delivery',accepted:true};
+ for(const changes of [{version:'v2'},{version:''},{status:'editing'}]){
+  const changed=reviseDeliverable(approved,{...changes,accepted:true});
+  assert.equal(changed.accepted,false);assert.equal(changed.needsReacceptance,true);
+ }
+ const unchanged=reviseDeliverable(approved,{version:' v1 ',title:'新标题',platform:'B站',status:'review'});
+ assert.equal(unchanged.accepted,true);assert.equal(unchanged.needsReacceptance,false);
+ assert.equal(reviseDeliverable({...approved,status:'editing'},{status:'editing'}).accepted,true);
+ assert.equal(reviseDeliverable({...approved,accepted:false},{version:'v2'}).needsReacceptance,false);
+});
+test('reapproval reminder survives storage and backup; explicit fresh approval clears it',async()=>{
+ const {reviseDeliverable}=await import('../dist/model.mjs');
+ const store=memory();commitDraft(store,draft());
+ changeStore(store,s=>Object.assign(s.projects[0].deliverables[0],{version:'v1',status:'delivery',accepted:true}));
+ changeStore(store,s=>{const v=s.projects[0].deliverables[0];Object.assign(v,reviseDeliverable(v,{version:'v2',accepted:true}));});
+ const backup=readStore(store),fresh=memory();mergeBackup(fresh,backup);
+ const revised=readStore(fresh).projects[0].deliverables[0];assert.equal(revised.accepted,false);assert.equal(revised.needsReacceptance,true);
+ assert.equal(reviseDeliverable(revised,{title:'更新标题'}).needsReacceptance,true);
+ changeStore(fresh,s=>{const v=s.projects[0].deliverables[0];Object.assign(v,reviseDeliverable(v,{accepted:true}));});
+ const accepted=readStore(fresh).projects[0].deliverables[0];assert.equal(accepted.accepted,true);assert.equal(accepted.needsReacceptance,false);
+ assert.equal(readStore(store).projects[0].tasks[0].done,false);assert.equal(readStore(store).projects[0].stage,'requirements');
+});
