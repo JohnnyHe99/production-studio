@@ -14,10 +14,10 @@ export function normalizeProject(p){
  const f=p.finance||{};
  return {id:text(p.id,100),name:text(p.name,160),client:text(p.client,160),brief:text(p.brief),stage:STAGES.includes(p.stage)?p.stage:'requirements',
   referenceText:text(p.referenceText,4000),reviewDate:validDate(p.reviewDate)?p.reviewDate:'',deliveryDate:validDate(p.deliveryDate)?p.deliveryDate:'',unresolved:text(p.unresolved,4000),
-  createdAt:text(p.createdAt,50)||new Date().toISOString(),updatedAt:text(p.updatedAt,50)||new Date().toISOString(),
+  aiRun:normalizeAIRun(p.aiRun),createdAt:text(p.createdAt,50)||new Date().toISOString(),updatedAt:text(p.updatedAt,50)||new Date().toISOString(),
   finance:{currency:['CNY','KRW'].includes(f.currency)?f.currency:'CNY',clientCap:money(f.clientCap),contract:money(f.contract),cost:money(f.cost),received:money(f.received),paid:money(f.paid)},
-  deliverables:array(p.deliverables).map(d=>({id:text(d.id,100)||uid(),title:text(d.title,160),seconds:money(d.seconds),aspect:text(d.aspect,40),platform:text(d.platform,80),version:text(d.version,80),status:['planning','editing','review','delivery'].includes(d.status)?d.status:'planning',accepted:d.accepted===true})).filter(d=>d.title),
-  tasks:array(p.tasks).map(t=>({id:text(t.id,100)||uid(),title:text(t.title,200),due:validDate(t.due)?t.due:'',priority:[1,2,3].includes(Number(t.priority))?Number(t.priority):2,done:t.done===true})).filter(t=>t.title)};
+  deliverables:array(p.deliverables).map(d=>({id:text(d.id,100)||uid(),title:text(d.title,160),seconds:money(d.seconds),aspect:text(d.aspect,40),platform:text(d.platform,80),version:text(d.version,80),status:['planning','editing','review','delivery'].includes(d.status)?d.status:'planning',accepted:d.accepted===true,origin:d.origin==='ai'?'ai':'manual',evidence:text(d.evidence,500)})).filter(d=>d.title),
+  tasks:array(p.tasks).map(t=>({id:text(t.id,100)||uid(),title:text(t.title,200),due:validDate(t.due)?t.due:'',priority:[1,2,3].includes(Number(t.priority))?Number(t.priority):2,done:t.done===true,origin:t.origin==='ai'?'ai':'manual',reason:text(t.reason,300)})).filter(t=>t.title)};
 }
 export function fromDraft(d){return normalizeProject({...d,stage:'requirements',finance:{currency:d.currency,clientCap:d.clientCap},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});}
 export function validateDraft(d){
@@ -39,3 +39,8 @@ export function commitDraft(storage,d){const err=validateDraft(d);if(err)throw n
 export function mergeBackup(storage,raw){const incoming=normalizeStore(raw);return changeStore(storage,s=>{const ids=new Set(s.projects.map(p=>p.id));s.projects.push(...incoming.projects.filter(p=>!ids.has(p.id)));});}
 export function finances(p){const {contract,cost,received,paid}=p.finance;return {profit:contract!==null&&cost!==null?contract-cost:null,balance:contract!==null&&received!==null?contract-received:null,cash:received!==null&&paid!==null?received-paid:null};}
 export function rankedTasks(projects){return projects.filter(p=>p.stage!=='archived').flatMap(p=>p.tasks.filter(t=>!t.done).map(t=>({...t,projectId:p.id,projectName:p.name}))).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||a.priority-b.priority||a.title.localeCompare(b.title));}
+
+function normalizeAIRun(run){
+ if(!run||typeof run!=='object')return null;
+ return {model:text(run.model,80),responseId:text(run.responseId,160),generatedAt:text(run.generatedAt,50),acceptedAt:text(run.acceptedAt,50),toolChecks:Math.min(3,Math.max(0,Number(run.toolChecks)||0)),usage:{inputTokens:Math.max(0,Number(run.usage?.inputTokens)||0),outputTokens:Math.max(0,Number(run.usage?.outputTokens)||0)},trace:array(run.trace,3).map(x=>({step:'validate_production_plan',valid:x.valid===true,issueCount:Math.min(25,Math.max(0,Number(x.issueCount)||0))}))};
+}

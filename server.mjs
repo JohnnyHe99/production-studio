@@ -1,5 +1,21 @@
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {resolve,extname,sep} from 'node:path';
+import {resolve,extname} from 'node:path';
+import {Readable} from 'node:stream';
+import {handleAPI} from './worker/agent.mjs';
 const root=resolve('dist'),port=Number(process.env.PORT||4173);
-http.createServer(async(req,res)=>{try{const pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname);const path=resolve(root,'.'+(pathname==='/'?'/index.html':pathname));if(!path.startsWith(root+sep)){res.writeHead(403).end();return;}const file=await readFile(path);const type={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'}[extname(path)]||'application/octet-stream';res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(file);}catch{res.writeHead(404).end('Not found');}}).listen(port,'127.0.0.1',()=>console.log(`Local: http://127.0.0.1:${port}`));
+const types={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
+http.createServer(async(req,res)=>{
+ try{
+  const url=new URL(req.url,`http://127.0.0.1:${port}`);
+  if(url.pathname.startsWith('/api/')){
+   const headers=new Headers(req.headers);headers.delete('oai-authenticated-user-id');
+   const request=new Request(url,{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)?{body:Readable.toWeb(req),duplex:'half'}:{})});
+   const response=await handleAPI(request,process.env);res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
+  }
+  const name=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname);
+  // Only explicitly supported top-level browser assets; never expose generated backend files or env files.
+  if(!/^\/[A-Za-z0-9_-]+\.(html|mjs|css|svg)$/.test(name)){res.writeHead(404).end('Not found');return;}
+  const file=await readFile(resolve(root,'.'+name));res.writeHead(200,{'Content-Type':types[extname(name)],'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(req.method==='HEAD'?undefined:file);
+ }catch{res.writeHead(404).end('Not found');}
+}).listen(port,'127.0.0.1',()=>console.log(`Local: http://127.0.0.1:${port}`));

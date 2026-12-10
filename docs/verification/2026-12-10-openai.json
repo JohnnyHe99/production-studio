@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-10",
+  "kind": "developer_integration_verification",
+  "external_user_trials": 0,
+  "revenue": 0,
+  "disclosure": "Fictional briefs; real OpenAI API responses. Not evidence of external user adoption or monetization.",
+  "cases": [
+    {
+      "language": "zh",
+      "deliverables": 3,
+      "tasks": 4,
+      "questions": 5,
+      "elapsedMs": 14182,
+      "model": "gpt-6.1-terra",
+      "generatedAt": "2026-12-10T03:36:00.719Z",
+      "toolChecks": 1,
+      "usage": {
+        "inputTokens": 2132,
+        "outputTokens": 817
+      },
+      "persistedAndReloaded": false
+    },
+    {
+      "language": "ko",
+      "deliverables": 3,
+      "tasks": 4,
+      "questions": 6,
+      "elapsedMs": 15596,
+      "model": "gpt-6.1-terra",
+      "generatedAt": "2026-12-10T03:37:34.469Z",
+      "toolChecks": 1,
+      "usage": {
+        "inputTokens": 2297,
+        "outputTokens": 1116
+      },
+      "persistedAndReloaded": true
+    }
+  ]
+}

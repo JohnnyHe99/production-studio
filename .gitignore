@@ -9,3 +9,8 @@ playwright-report/
 studio-backup-*.json
 studio-original-data.json
 coverage/
+
+worker/assets.generated.mjs
+dist/server/
+dist/.openai/
+!.env.example
