@@ -70,11 +70,12 @@ test('PDF drag and drop, readable pages and scan fallback',async({page,context})
   box.dispatchEvent(new DragEvent('drop',{dataTransfer:d,bubbles:true,cancelable:true}));
  },[...pdf]);
  await expect(page.locator('[name=brief]')).toHaveValue(/Campaign brief/);
- await expect(page.locator('#brief-state')).toContainText('手动补充 · 2');
+ await expect(page.locator('#brief-state')).toContainText('下方识别 · 2');
  await page.locator('#brief-upload').screenshot({path:'test-results/brief-desktop-zh.png'});
  await pdfPage.setContent('<div style="background:black;width:20px;height:30px"></div>');
  await upload(page,'scan.pdf',await pdfPage.pdf({printBackground:true}));
- await expect(page.locator('#brief-error')).toContainText('扫描件');
+ await expect(page.locator('#brief-state')).toContainText('扫描件');
+ await expect(page.locator('.visual-tile img')).toBeVisible();
  await expect(page.locator('[name=brief]')).toHaveValue(/Campaign brief/);
 });
 test('Failed import leaves existing draft intact and does not send it',async({page})=>{

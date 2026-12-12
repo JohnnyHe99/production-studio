@@ -1,10 +1,13 @@
+import {attachVisual} from './visual-ui.mjs';
+import {VISUAL} from './visual-copy.mjs';
+import {isPicture} from './visual-media.mjs';
 import {readBrief} from './brief-reader.mjs';
 import {EXTENSIONS,MAX_BRIEF,MAX_FILE_MB} from './brief-limits.mjs';
 
 const COPY={
   zh:{
-    title:'上传客户 Brief',choose:'选择文件',drop:'或拖到这里',info:'PDF、PPT / PPTX、DOC / DOCX · 单份 ' + MAX_FILE_MB + ' MB 以内',
-    privacy:'在本机读取文字，原文件不会上传。图片和扫描件请补充文字。',reading:'正在提取文字…',
+    title:'上传客户 Brief',choose:'选择文件',drop:'或拖到这里',info:'PDF、PPT、Word · 单份 ' + MAX_FILE_MB + ' MB 以内 · 也可拖入图片',
+    privacy:'文件在本机读取。可在下方选页识别扫描件、参考图片和分镜。',reading:'正在提取文字…',
     pagesRead:(n,t)=>'已读取 '+n+' / '+t+' 页',chars:n=>n.toLocaleString('zh-CN')+' 字符',
     check:'请核对下方原文，删除敏感信息后再用 AI 整理。',jump:'前往 AI 整理 ↓',
     existing:'已有客户需求，请选择如何放入新内容。',append:'追加到原文',replace:'替换原文',cancel:'取消',undo:'撤销导入',
@@ -18,8 +21,8 @@ const COPY={
     legacy:'无法读取这份旧版文件，请另存为 DOCX、PPTX 或 PDF。'
   },
   ko:{
-    title:'고객 브리프 불러오기',choose:'파일 선택',drop:'또는 여기에 놓기',info:'PDF, PPT / PPTX, DOC / DOCX · 파일당 최대 ' + MAX_FILE_MB + ' MB',
-    privacy:'이 기기에서 텍스트만 읽습니다. 원본 파일은 전송되지 않습니다. 이미지와 스캔본의 내용은 직접 입력하세요.',reading:'텍스트를 읽는 중…',
+    title:'고객 브리프 불러오기',choose:'파일 선택',drop:'또는 여기에 놓기',info:'PDF, PPT, Word · 파일당 최대 ' + MAX_FILE_MB + ' MB · 이미지 드롭 지원',
+    privacy:'기기에서 파일을 읽습니다. 아래에서 스캔 페이지, 이미지와 콘티를 선택해 인식하세요.',reading:'텍스트를 읽는 중…',
     pagesRead:(n,t)=>'총 '+t+'쪽 중 '+n+'쪽 읽음',chars:n=>n.toLocaleString('ko-KR')+'자',
     check:'아래 원문을 검토하고 민감한 정보를 지운 뒤 AI로 정리하세요.',jump:'AI 정리로 이동 ↓',
     existing:'기존 요청이 있습니다. 새 내용을 어떻게 반영할까요?',append:'기존 내용에 추가',replace:'원문 교체',cancel:'취소',undo:'불러오기 취소',
@@ -42,7 +45,7 @@ export function uploadHTML(lang){
     '<div class="brief-pick"><button class="btn secondary" type="button" id="brief-choose">',
     '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>',
     u.choose+'</button><span class="small muted">'+u.drop+'</span></div></div>',
-    '<input hidden type="file" id="brief-file" accept="'+EXTENSIONS.map(x=>'.'+x).join(',')+'" aria-label="'+u.title+'">',
+    '<input hidden type="file" multiple id="brief-file" accept=".jpg,.jpeg,.png,.webp,'+EXTENSIONS.map(x=>'.'+x).join(',')+'" aria-label="'+u.title+'">',
     '<div class="small muted">'+u.privacy+'</div>',
     '<div id="brief-state" role="status" aria-live="polite"></div><div id="brief-options"></div>',
     '<div id="brief-error" role="alert"></div></section>'
@@ -52,6 +55,7 @@ export function uploadHTML(lang){
 export function attachUpload(form,lang,onChange){
   const box=form.querySelector('#brief-upload');
   if(!box)return;
+  const visual=attachVisual(form,lang,onChange);
   const u=COPY[lang],get=id=>box.querySelector('#brief-'+id);
   const input=get('file'),choose=get('choose'),state=get('state'),actions=get('options'),error=get('error');
   const brief=form.elements.brief,name=form.elements.namedItem('name');
@@ -72,6 +76,9 @@ export function attachUpload(form,lang,onChange){
     brief.value=text;brief.scrollTop=0;
     onChange();clear();
     state.textContent=caption+'\n'+u.check;
+    if(/\.(pdf|docx|pptx)$/i.test(file.name)){
+      button(/\.pdf$/i.test(file.name)?VISUAL[lang].pages:VISUAL[lang].read,visual.view,true);
+    }
     jump();
     button(u.undo,()=>{
       if(name.value===autoName)name.value=originalName;
@@ -82,9 +89,11 @@ export function attachUpload(form,lang,onChange){
     }},{once:true});
   };
   const load=async files=>{
-    if(choose.disabled)return;
+    if(choose.disabled||visual.busy())return;
+    if(files.length&&files.every(isPicture)){visual.add(files);return}
     if(files.length!==1){error.textContent=u.many;return}
     const file=files[0];
+    let source;
     clear();lock(true);choose.disabled=input.disabled=true;state.textContent=u.reading;
     try{
       const controller=new AbortController();
@@ -94,8 +103,9 @@ export function attachUpload(form,lang,onChange){
       }});
       actions.replaceChildren();
       if(!box.isConnected)return;
+      source={total:data.total,empty:false};
       const caption=[file.name,data.kind==='Word'?'Word':u.pagesRead(data.count,data.total),u.chars(data.text.length)].join(' · ')
-        +(data.missing.length?'\n'+u.missing+' · '+data.missing.join(', '):'')
+        +(data.missing.length?'\n'+VISUAL[lang].missing+' · '+data.missing.join(', '):'')
         +(data.hidden.length?'\n'+u.hidden+' · '+data.hidden.join(', '):'');
       if(!brief.value.trim()){commit(file,data.text,caption);return}
       state.textContent=caption+'\n'+u.existing;
@@ -106,13 +116,21 @@ export function attachUpload(form,lang,onChange){
       button(u.replace,()=>commit(file,data.text,caption));
       button(u.cancel,clear);
     }catch(e){
-      clear();if(e.name==='AbortError')return;
+      clear();
+      if(e.message==='empty'&&e.total&&/\.(pdf|pptx|docx)$/i.test(file.name)){
+        source={total:e.total,empty:true};state.textContent=VISUAL[lang].scanFound;return;
+      }
+      if(e.name==='AbortError')return;
       error.textContent=Object.hasOwn(u,e.message)&&typeof u[e.message]==='string'?u[e.message]:u.invalid;
-    }finally{choose.disabled=input.disabled=false;}
+    }finally{
+      choose.disabled=input.disabled=false;
+      if(source&&box.isConnected)visual.documentImages(file,source.total,source.empty);
+    }
   };
   choose.onclick=()=>input.click();
   input.onchange=()=>{const files=Array.from(input.files);input.value='';if(files.length)load(files)};
   box.ondragover=e=>{e.preventDefault();box.classList.add('drag-over')};
   box.ondragleave=()=>box.classList.remove('drag-over');
-  box.ondrop=e=>{e.preventDefault();box.classList.remove('drag-over');load(e.dataTransfer.files)};
+  box.ondrop=e=>{e.preventDefault();box.classList.remove('drag-over');load(Array.from(e.dataTransfer.files))};
+  return visual.reset;
 }

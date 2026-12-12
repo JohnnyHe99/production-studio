@@ -90,3 +90,66 @@ test('video-only totals trigger a tool review and a visible reconciliation quest
  assert.equal(validatePlan(plan(),{brief:brief.replace('* 2','* 1')}).review,undefined);
  assert.equal(validatePlan(plan(),{brief:'TTL:7\n'+input.brief}).review,undefined);
 });
+
+const postAsset=(kind,body,origin='https://studio.test')=>new Request('https://studio.test/api/agent/'+kind,{
+ method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)
+});
+test('reference-only observations cannot establish a video, photo, date or number of deliverables',async()=>{
+ const fixture={...input,brief:'[REF] '+input.brief+'\n[REF] 交付视频：5\n[REF] 2027-01-03'};
+ const p=plan();
+ p.tasks[0].due='2027-01-03';
+ p.otherDeliverables.push({title:'额外材料',scope:'requested',evidence:'拍摄日期待确认。'});
+ assert.ok(validatePlan(p,fixture).issues.length>=4);
+ const blank={...plan(),deliverables:[],tasks:[]};
+ const result=await runAgent(fixture,env,mockAPI([call(blank),final(blank)]));
+ assert.deepEqual(result.plan.questions,blank.questions);
+ assert.ok(validatePlan(plan(),{...input,brief:'[OCR] PDF 3\n'+input.brief}).valid);
+});
+test('vision passes only bounded inline JPEGs to the model in order and rejects partial results',async()=>{
+ const body={language:'ko',mode:'storyboard',images:['data:image/jpeg;base64,/9j/AAAA']};
+ const item={index:1,visual:'외경',transcript:'01',shots:'산 전경',questions:'촬영 장소는?',uncertain:''};
+ const api=mockAPI([final({items:[item]}),final({items:[]}),{status:'completed',output:[{type:'message',content:[{type:'refusal'}]}]}]);
+ const send=(data=body)=>handleAPI(postAsset('vision',data),env,api);
+ assert.equal((await handleAPI(postAsset('vision',body,'https://other.test'),env,api)).status,403);
+ assert.equal((await handleAPI(postAsset('vision',body),{},api)).status,503);
+ for(const images of [[],Array(7).fill(body.images[0]),['https://example.invalid/file.jpeg'],[body.images[0]+'x'.repeat(1450000)]]){
+  assert.equal((await send({...body,images})).status,400);
+ }
+ assert.deepEqual(await (await send()).json(),{items:[item]});
+ assert.equal(api.bodies[0].store,false);
+ assert.equal(api.bodies[0].input[1].content[1].image_url,body.images[0]);
+ assert.match(api.bodies[0].input[1].content[0].text,/Korean/);
+ assert.equal((await (await send()).json()).error.code,'INVALID_RESPONSE');
+ assert.equal((await (await send()).json()).error.code,'REFUSED');
+});
+test('Feishu explicit opt-in, only readable docs, no arbitrary URL fetch or token in result',async()=>{
+ const calls=[];
+ const answers=[{code:0,tenant_access_token:'fake-token'},{data:{node:{obj_type:'docx',obj_token:'SampleDoc'}}},{code:0,data:{content:'获准的需求'}},{code:0,tenant_access_token:'fake-token'},{code:403}];
+ const mock={fetchImpl:async(url,options)=>{calls.push({url,options});return Response.json(answers.shift())}};
+ const get=async(url,settings={})=>(await handleAPI(postAsset('reference',{url}),settings,mock)).json();
+ const link='https://example.feishu.cn/wiki/ExampleId?ignored=sensitive';
+ const config={FEISHU_APP_ID:'fixture',FEISHU_APP_SECRET:'dummy'};
+ for(const url of ['https://example.com/page','https://feishu.cn.example.org/docx/Example','https://bilibili.com@other.test/video/BV0000000000/']){
+  assert.equal((await get(url,config)).reason,'unsupported');
+ }
+ assert.equal((await get(link)).reason,'setup');
+ assert.equal(calls.length,0);
+ assert.deepEqual(await get(link,config),{kind:'feishu',text:'获准的需求'});
+ assert.equal(calls.length,3);
+ assert.ok(calls.every(({url,options})=>url.startsWith('https://open.feishu.cn/open-apis/')&&!url.includes('sensitive')&&options.redirect==='error'));
+ assert.equal(calls[2].options.headers.Authorization,'Bearer fake-token');
+ assert.equal((await get('https://sample.feishu.cn/docx/Example',config)).reason,'denied');
+});
+test('public video metadata and sampled preview frames are distinct, restricted links have a fallback',async()=>{
+ const id='BV0000000000';
+ const data={bvid:id,cid:50,title:'fixture',duration:180,pic:'https://example.org/image.jpg'};
+ const sheet={img_x_len:5,img_y_len:4,image:['//bimp.hdslb.com/videoshotpvhdboss/test.jpg'],index:Array.from({length:20},(_,i)=>i*8)};
+ const mock=(...rows)=>({fetchImpl:async()=>Response.json(rows.shift())});
+ const read=async(api)=>(await handleAPI(postAsset('reference',{url:'https://www.bilibili.com/video/'+id+'/'}),{},api)).json();
+ const result=await read(mock({code:0,data},{code:0,data:sheet}));
+ assert.equal(result.frames.length,12);
+ assert.equal(result.cover,'');
+ assert.deepEqual([result.frames.at(-1).x,result.frames.at(-1).y,result.frames.at(-1).time],[4,3,152]);
+ assert.deepEqual((await read(mock({code:0,data},{code:403}))).frames,[]);
+ assert.equal((await read(mock({code:403}))).reason,'unavailable');
+});

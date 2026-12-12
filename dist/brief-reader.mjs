@@ -2,7 +2,7 @@ import {MAX_BRIEF, MAX_FILE, MAX_PAGES, EXTENSIONS} from './brief-limits.mjs';
 
 // Read only requested PDF ranges. A large, image-heavy pitch deck should
 // not require an additional full-size copy of the PDF on the UI thread.
-async function readPdf(file,signal,onPage) {
+export async function withPdf(file,signal,use,visual=false) {
   const chunk=256*1024;
   const bytes=new Uint8Array(await file.slice(0,chunk).arrayBuffer());
   if(!new TextDecoder().decode(bytes.subarray(0,1024)).includes('%PDF-'))throw Error('invalid');
@@ -21,7 +21,9 @@ async function readPdf(file,signal,onPage) {
     }catch(e){if(!closed)failure.reject(e);}
   };
   const source=file.size<=chunk?{data:bytes}:{range,rangeChunkSize:chunk,disableStream:true,disableAutoFetch:true};
-  const task=pdf.getDocument({...source,useWorkerFetch:false,useWasm:false,isEvalSupported:false,
+  const port=visual?new Worker(pdf.GlobalWorkerOptions.workerSrc,{type:'module',name:'studio-page-render'}):null;
+  const worker=port?pdf.PDFWorker.create({port,verbosity:0}):undefined;
+  const task=pdf.getDocument({...source,worker,maxImageSize:45000000,useWorkerFetch:false,useWasm:false,isEvalSupported:false,
     verbosity:0,enableXfa:false,disableFontFace:true,stopAtErrors:true});
   const cancel=()=>failure.reject(signal.reason);
   signal.addEventListener('abort',cancel,{once:true});
@@ -29,6 +31,25 @@ async function readPdf(file,signal,onPage) {
   const extract=async()=>{
     const doc=await task.promise;
     if(doc.numPages>MAX_PAGES)throw Error('pages');
+    return use(doc);
+  };
+  try{
+    return await Promise.race([extract(),failure.promise]);
+  }catch(err){
+    if(err.name==='PasswordException')throw Error('locked');
+    throw err;
+  }finally{
+    closed=true;
+    signal.removeEventListener('abort',cancel);
+    clearTimeout(timer);
+    await task.destroy().catch(()=>{});
+    worker?.destroy();
+    port?.terminate();
+  }
+}
+
+function readPdf(file,signal,onPage) {
+  return withPdf(file,signal,async doc=>{
     const pages=[];
     let size=0;
     for(let i=1;i<=doc.numPages;i++){
@@ -49,18 +70,7 @@ async function readPdf(file,signal,onPage) {
       pages.push(text);size+=text.length;
     }
     return pages;
-  };
-  try{
-    return await Promise.race([extract(),failure.promise]);
-  }catch(err){
-    if(err.name==='PasswordException')throw Error('locked');
-    throw err;
-  }finally{
-    closed=true;
-    signal.removeEventListener('abort',cancel);
-    clearTimeout(timer);
-    await task.destroy().catch(()=>{});
-  }
+  });
 }
 
 function readOffice(file,ext,signal){
@@ -99,7 +109,7 @@ export async function readBrief(file,{signal=new AbortController().signal,onPage
     if(!/[\p{L}\p{N}]/u.test(body)){missing.push(i+1);return}
     parts.push(kind==='Word'?body:'['+kind+' '+(i+1)+']\n'+body);
   });
-  if(!parts.length)throw Error('empty');
+  if(!parts.length)throw Object.assign(Error('empty'),{total:pages.length});
   const text=parts.join('\n\n');
   if(text.length>MAX_BRIEF)throw Error('long');
   return {text,kind,missing,hidden,count:parts.length,total:pages.length};
