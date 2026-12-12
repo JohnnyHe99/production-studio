@@ -12,5 +12,11 @@
   "devDependencies": {
     "@playwright/test": "1.65.2",
     "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "cfb": "1.2.2",
+    "fflate": "0.8.4",
+    "pdfjs-dist": "6.5.438",
+    "saxes": "6.0.0"
   }
 }

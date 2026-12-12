@@ -1,6 +1,8 @@
 import {readFile,writeFile,mkdir,readdir,copyFile} from 'node:fs/promises';
 import {extname} from 'node:path';
 import {build} from 'esbuild';
+import {buildReaders} from './build-readers.mjs';
+await buildReaders();
 const types={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'},assets={};
 for(const name of await readdir('dist')){
  if(name.startsWith('.')||!types[extname(name)])continue;

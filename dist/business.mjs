@@ -15,7 +15,7 @@ export function normalizeBusiness(b={}){
 export function latestQuote(p){return p.business.quotes.at(-1)||null;}
 export function activeInquiry(p){return p.phase==='business'&&!['paused','lost'].includes(p.business.status);}
 export function recordBusiness(p,type,extra={}){p.business.history.push({at:now(),type,...extra});}
-export function requirementSnapshot(p){return JSON.stringify({currency:p.finance.currency,brief:p.brief,client:p.client,reviewDate:p.reviewDate,deliveryDate:p.deliveryDate,referenceText:p.referenceText,unresolved:p.unresolved,requirements:p.business.requirements,deliverables:p.deliverables.map(v=>({title:v.title,seconds:v.seconds===''||v.seconds==null?null:Number(v.seconds),aspect:v.aspect,platform:v.platform}))});}
+export function requirementSnapshot(p){return JSON.stringify({currency:p.finance.currency,brief:p.brief,...(p.otherDeliverables?{otherDeliverables:p.otherDeliverables}:{}),client:p.client,reviewDate:p.reviewDate,deliveryDate:p.deliveryDate,referenceText:p.referenceText,unresolved:p.unresolved,requirements:p.business.requirements,deliverables:p.deliverables.map(v=>({title:v.title,seconds:v.seconds===''||v.seconds==null?null:Number(v.seconds),aspect:v.aspect,platform:v.platform}))});}
 export function invalidateRequirements(p,before){if(p.phase!=='business'||before===requirementSnapshot(p))return;p.business.revision++;p.business.confirmedRevision=0;p.business.confirmation=null;if(p.business.status==='accepted')p.business.status='negotiating';recordBusiness(p,'requirementsChanged',{revision:p.business.revision});}
 export function confirmRequirements(p,input){
  if(p.phase!=='business'||!activeInquiry(p))throw Error('inactive');

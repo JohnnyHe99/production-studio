@@ -1,3 +1,4 @@
+import {MAX_BRIEF} from './brief-limits.mjs';
 import {normalizeBusiness} from './business.mjs';
 export const STORE_KEY='production-studio:data:v1';
 export const DRAFT_KEY='production-studio:draft:v1';
@@ -9,12 +10,12 @@ const money=v=>v===''||v===null||v===undefined?null:typeof v==='number'&&Number.
 export const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+'T12:00:00Z'))&&new Date(v+'T12:00:00Z').toISOString().slice(0,10)===v;
 export const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 export function safeURL(value){try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)?u.href:null;}catch{return null;}}
-export function emptyDraft(){return {id:uid(),name:'',client:'',brief:'',referenceText:'',reviewDate:'',deliveryDate:'',currency:'CNY',clientCap:'',unresolved:'',deliverables:[{id:uid(),title:'',seconds:'',aspect:'9:16',platform:''}],tasks:[{id:uid(),title:'',due:'',priority:2}]};}
+export function emptyDraft(){return {id:uid(),name:'',client:'',brief:'',referenceText:'',reviewDate:'',deliveryDate:'',currency:'CNY',clientCap:'',otherDeliverables:'',unresolved:'',deliverables:[{id:uid(),title:'',seconds:'',aspect:'9:16',platform:''}],tasks:[{id:uid(),title:'',due:'',priority:2}]};}
 export function normalizeProject(p){
  if(!p||typeof p!=='object'||!text(p.id,100)||!text(p.name,160)||!text(p.brief))throw new Error('INVALID_PROJECT');
  const f=p.finance||{};
- return {phase:p.phase==='business'?'business':'execution',legacy:p.phase==null||p.legacy===true,business:normalizeBusiness(p.business),id:text(p.id,100),name:text(p.name,160),client:text(p.client,160),brief:text(p.brief),stage:STAGES.includes(p.stage)?p.stage:'requirements',
-  referenceText:text(p.referenceText,4000),reviewDate:validDate(p.reviewDate)?p.reviewDate:'',deliveryDate:validDate(p.deliveryDate)?p.deliveryDate:'',unresolved:text(p.unresolved,4000),
+ return {phase:p.phase==='business'?'business':'execution',legacy:p.phase==null||p.legacy===true,business:normalizeBusiness(p.business),id:text(p.id,100),name:text(p.name,160),client:text(p.client,160),brief:text(p.brief,MAX_BRIEF),otherDeliverables:text(p.otherDeliverables,4000),stage:STAGES.includes(p.stage)?p.stage:'requirements',
+  referenceText:text(p.referenceText,4000),reviewDate:validDate(p.reviewDate)?p.reviewDate:'',deliveryDate:validDate(p.deliveryDate)?p.deliveryDate:'',unresolved:text(p.unresolved,10000),
   aiRun:normalizeAIRun(p.aiRun),createdAt:text(p.createdAt,50)||new Date().toISOString(),updatedAt:text(p.updatedAt,50)||new Date().toISOString(),
   finance:{currency:['CNY','KRW'].includes(f.currency)?f.currency:'CNY',clientCap:money(f.clientCap),contract:money(f.contract),cost:money(f.cost),received:money(f.received),paid:money(f.paid)},
   deliverables:array(p.deliverables).map(d=>({id:text(d.id,100)||uid(),title:text(d.title,160),seconds:money(d.seconds),aspect:text(d.aspect,40),platform:text(d.platform,80),version:text(d.version,80),status:['planning','editing','review','delivery'].includes(d.status)?d.status:'planning',accepted:d.accepted===true,needsReacceptance:d.accepted!==true&&d.needsReacceptance===true,origin:d.origin==='ai'?'ai':'manual',evidence:text(d.evidence,500)})).filter(d=>d.title),

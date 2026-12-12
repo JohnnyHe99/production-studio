@@ -92,3 +92,20 @@ radial-gradient(circle at 94% 54%,rgb(255 255 255 / .7) 0 1px,transparent 2px);a
 @media(prefers-reduced-motion:reduce){.starfield__shimmer,.starfield__glint{animation:none;opacity:.4}.btn,.filters button,.tabs button,.language button{transition:none}}
 
 .workspace-nav{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:24px 0 30px}.workspace-nav button{padding:22px 24px;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}.workspace-nav button strong{display:block;font-size:22px}.workspace-nav button span{display:block;margin-top:8px;font-size:14px;color:var(--muted)}.workspace-nav button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 3px var(--ink)}fieldset{margin:0;padding:0;border:0;min-width:0}fieldset:disabled{opacity:.8}.history-entry{border-top:1px solid var(--line);padding:14px 0}.history-entry:first-of-type{margin-top:16px}.quote-record summary{cursor:pointer;overflow-wrap:anywhere}.quote-record h3{font-size:16px;margin-top:20px}.quote-record p{margin-top:8px}.business-check{margin-bottom:20px}.business-check:last-of-type{margin-bottom:28px}.panel h2+p{margin-top:10px}.card h3,.project-row h3{overflow-wrap:anywhere}@media(max-width:600px){.workspace-nav{grid-template-columns:1fr}.workspace-nav button{padding:18px 20px}.workspace-nav button strong{font-size:20px}}
+
+/* Brief import */
+.brief-upload{border:1px dashed #656565;border-radius:12px;margin:0 0 20px;padding:20px;display:grid;gap:12px;min-width:0;overflow-wrap:anywhere;background:#101010;line-height:1.6}
+.brief-upload:focus-within,.brief-upload.drag-over{border-color:var(--ink);background:#1b1b1b}
+.brief-head,.brief-pick,#brief-options{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap}
+.brief-head{justify-content:space-between}
+.brief-head h3{margin:0 0 3px}
+.brief-upload .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+#brief-state,#brief-error{font-size:.94rem;white-space:pre-line}
+#brief-state:not(:empty){padding-top:12px;border-top:1px solid var(--line)}
+#brief-error:not(:empty){background:var(--soft);padding:12px;border-radius:8px}
+#brief-state:empty,#brief-error:empty,#brief-options:empty{display:none}
+#brief-options details{flex:0 0 100%;min-width:0;font-size:.9rem}
+#brief-options summary{cursor:pointer}
+#brief-options details div{max-height:190px;overflow:auto;white-space:pre-wrap;padding:12px;color:#ccc}
+.ai-item,.source-text{overflow-wrap:anywhere}
+@media(max-width:650px){.brief-upload{padding:15px}.brief-pick span{display:none}.brief-pick,.brief-pick .btn{width:100%}}

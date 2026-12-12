@@ -15,3 +15,13 @@ test('paused and lost remain stored with reasons; resuming does not create execu
 test('estimate, expired quote and replacing an accepted quote cannot start production',()=>{const p=quoted();p.business.quotes[0].kind='estimate';assert.throws(()=>acceptQuote(p,evidence,day),/formalFirst/);p.business.quotes[0].kind='formal';p.business.quotes[0].validUntil='2026-12-09';assert.throws(()=>acceptQuote(p,evidence,day),/quoteExpired/);p.business.quotes[0].validUntil='2026-12-31';acceptQuote(p,evidence,day);addQuote(p,{...p.business.quotes[0],amount:90000});assert.equal(p.business.quotes[1].accepted,null);assert.throws(()=>startProduction(p,checks,day),/acceptFirst/);});
 test('legacy backups preserve production state and money without inventing approvals',()=>{const p=quoted();delete p.phase;delete p.business;p.finance.contract=90000;p.tasks[0].done=true;const migrated=normalizeStore({version:1,projects:[p]}).projects[0];assert.equal(migrated.phase,'execution');assert.equal(migrated.legacy,true);assert.equal(migrated.finance.contract,90000);assert.equal(migrated.tasks[0].done,true);assert.equal(migrated.business.started,null);assert.equal(migrated.business.quotes.length,0);});
 test('business backup roundtrip preserves versions and failed start write preserves phase',()=>{const s=memory(),p=quoted();acceptQuote(p,evidence,day);writeStore(s,{version:1,projects:[p]});const before=s.getItem();assert.equal(quoteCurrent(readStore(s).projects[0]),true);assert.throws(()=>changeStore({getItem:s.getItem,setItem:()=>{throw Error('full');}},s=>startProduction(s.projects[0],checks,day)),/full/);assert.equal(s.getItem(),before);const restored=memory();mergeBackup(restored,JSON.parse(before));assert.deepEqual(readStore(restored),readStore(s));changeStore(restored,s=>startProduction(s.projects[0],checks,day));assert.equal(readStore(restored).projects.length,1);assert.equal(readStore(restored).projects[0].id,p.id);});
+test('non-video scope changes require a new confirmation and preserve prior quote history',()=>{
+ const p=quoted();
+ const before=requirementSnapshot(p);
+ assert.ok(quoteCurrent(p));
+ p.otherDeliverables='KV 3 张';
+ invalidateRequirements(p,before);
+ assert.equal(p.business.confirmation,null);
+ assert.equal(quoteCurrent(p),false);
+ assert.equal(p.business.quotes[0].snapshot,before);
+});
