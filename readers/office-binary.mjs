@@ -2,23 +2,22 @@
 // scan the entire OLE file for strings (old revisions can still be present).
 import {MAX_BRIEF,MAX_PAGES} from '../dist/brief-limits.mjs';
 function ensure(ok,error='legacy'){if(!ok)throw Error(error)}
-const view=bytes=>new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
 const decode=(b,compressed)=>new TextDecoder(compressed?'windows-1252':'utf-16le').decode(b);
 
 function wordText(stream){
   const doc=stream('WordDocument');ensure(doc);
-  const fib=view(doc),flags=fib.getUint16(10,true);
+  const fib=doc,flags=fib.getUint16(10,true);
   ensure(fib.getUint16(0,true)===0xa5ec&&fib.getUint16(2,true)>=0xc1);
   ensure(!(flags&0x8100),'locked');
   const table=stream(flags&0x200?'1Table':'0Table');ensure(table);
   // MS-DOC FibRgFcLcb97.fcClx, PlcPcd and ccpText.
-  const main=fib.getUint32(76,true),t=view(table);
+  const main=fib.getUint32(76,true),t=table;
   ensure(main<=MAX_BRIEF*3,'long');
   let pos=fib.getUint32(418,true);
   const end=pos+fib.getUint32(422,true);
   ensure(end<=table.length);
-  while(pos<end&&table[pos]===1)pos+=3+t.getUint16(pos+1,true);
-  ensure(table[pos]===2);
+  while(pos<end&&t.getUint8(pos)===1)pos+=3+t.getUint16(pos+1,true);
+  ensure(t.getUint8(pos)===2);
   const size=t.getUint32(pos+1,true),count=(size-4)/12;
   pos+=5;ensure(Number.isInteger(count)&&count>0&&count<100000&&pos+size<=end);
   let text='',read=0;
@@ -38,7 +37,7 @@ function wordText(stream){
 
 function pptText(stream){
   const b=stream('PowerPoint Document'),user=stream('Current User');ensure(b&&user);
-  const v=view(b),u32=p=>v.getUint32(p,true),u16=p=>v.getUint16(p,true);
+  const v=b,u32=p=>v.getUint32(p,true),u16=p=>v.getUint16(p,true);
   const records=(start,end,fn)=>{
     for(let p=start;p+8<=end;){
       const content=p+8,next=content+u32(p+4);
@@ -50,7 +49,7 @@ function pptText(stream){
     return [offset+8,offset+8+u32(offset+4)];
   };
   // CurrentUserAtom -> latest UserEditAtom -> active persist directory.
-  let edit=view(user).getUint32(16,true),documentId,seen=new Set();
+  let edit=user.getUint32(16,true),documentId,seen=new Set();
   const offsets=new Map();
   while(edit){
     ensure(!seen.has(edit)&&seen.size<512);seen.add(edit);

@@ -1,6 +1,6 @@
-import {unzipSync} from 'fflate';
+import {BlobReader,ZipReader,Uint8ArrayWriter} from '@zip.js/zip.js/index-native.js';
 import {SaxesParser} from 'saxes';
-import * as CFB from 'cfb';
+import {compoundStreams} from './office-streams.mjs';
 import {MAX_BRIEF, MAX_PAGES} from '../dist/brief-limits.mjs';
 import {legacyText} from './office-binary.mjs';
 
@@ -40,18 +40,26 @@ function bodyText(bytes, word){
   return hiddenSlide?null:out.trim();
 }
 
-function openXml(data,word){
-  check(data[0]===80&&data[1]===75);
+// Only fetch selected XML entries from the central directory. Media and
+// embedded video streams stay on disk, regardless of their compressed size.
+async function openXml(file,word){
+  const zip=new ZipReader(new BlobReader(file),{useWebWorkers:false,checkSignature:true});
+  const files=Object.create(null);
   let total=0,entries=0;
-  const files=unzipSync(data,{filter:entry=>{
-    check(++entries<=10000,'large');
-    const want=word?entry.name==='word/document.xml':
-      /^ppt\/(?:presentation\.xml|_rels\/presentation\.xml\.rels|slides\/slide\d+\.xml)$/.test(entry.name);
-    if(!want)return false;
-    total+=entry.originalSize;
-    check(entry.originalSize<=8*1024*1024&&total<=24*1024*1024,'large');
-    return true;
-  }});
+  try{
+    for await(const entry of zip.getEntriesGenerator()){
+      check(++entries<=10000,'large');
+      const name=entry.filename;
+      const want=word?name==='word/document.xml':
+        /^ppt\/(?:presentation\.xml|_rels\/presentation\.xml\.rels|slides\/slide\d+\.xml)$/.test(name);
+      if(!want)continue;
+      check(!entry.encrypted,'locked');
+      check(!entry.directory&&!files[name]);
+      total+=entry.uncompressedSize;
+      check(entry.uncompressedSize<=8*1024*1024&&total<=24*1024*1024,'large');
+      files[name]=await entry.getData(new Uint8ArrayWriter());
+    }
+  }finally{await zip.close()}
   if(word)return [bodyText(files['word/document.xml'],true)];
   const refs=new Map(), order=[];
   xml(files['ppt/_rels/presentation.xml.rels'],t=>{
@@ -75,21 +83,19 @@ function openXml(data,word){
   });
 }
 
-self.onmessage=({data:{bytes,ext}})=>{
+self.onmessage=async ({data:{file,ext}})=>{
   try{
+    const header=new Uint8Array(await file.slice(0,8).arrayBuffer());
     let pages;
     if(ext==='doc'||ext==='ppt'){
-      check([208,207,17,224,161,177,26,225].every((v,i)=>bytes[i]===v));
-      const container=CFB.read(bytes,{type:'array'});
-      const stream=name=>{
-        const b=CFB.find(container,'/'+name)?.content;
-        return Array.isArray(b)?Uint8Array.from(b):b;
-      };
+      check([208,207,17,224,161,177,26,225].every((v,i)=>header[i]===v));
+      const stream=compoundStreams(file);
       check(!stream('EncryptedPackage'),'locked');
       pages=legacyText(stream,ext);
     }else{
-      if(bytes[0]===208&&bytes[1]===207)throw Error('locked');
-      pages=openXml(bytes,ext==='docx');
+      if(header[0]===208&&header[1]===207)throw Error('locked');
+      check(header[0]===80&&header[1]===75);
+      pages=await openXml(file,ext==='docx');
     }
     self.postMessage({pages});
   }catch(err){

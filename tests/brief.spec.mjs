@@ -87,3 +87,72 @@ test('Failed import leaves existing draft intact and does not send it',async({pa
   await expect(page.locator('[data-action=ai-generate]')).toBeEnabled();
  }
 });
+
+test('500 MB is accepted, image data skipped, one byte over the limit preserves the draft',async({page})=>{
+ const {mkdtemp,open,rm,truncate}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const tmp=await mkdtemp(join(tmpdir(),'studio-brief-'));
+ const path=join(tmp,'large.pdf'),cap=500*1024*1024;
+ // Sparse PDF. Put the page content after the large grayscale image.
+ try{
+  const file=await open(path,'w');
+  try{
+   let pos=0;
+   const offsets=[];
+   async function write(text){pos+=(await file.write(text,pos,'ascii')).bytesWritten}
+   async function obj(text){
+    offsets.push(pos);
+    await write(offsets.length+' 0 obj\n'+text+'\nendobj\n');
+   }
+   await write('%PDF-1.7\n');
+   await obj('<< /Type /Catalog /Pages 2 0 R >>');
+   await obj('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+   await obj('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 500] /Resources << /Font << /F1 4 0 R >> /XObject << /Im 5 0 R >> >> /Contents 6 0 R >>');
+   await obj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+   offsets.push(pos);
+   await write('5 0 obj\n<< /Type /XObject /Subtype /Image /Width 25600 /Height 20479 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 524262400 >>\nstream\n');
+   pos+=524262400;
+   await write('\nendstream\nendobj\n');
+   const text='/Im Do BT /F1 16 Tf 20 400 Td (End of brief) Tj ET';
+   await obj('<< /Length '+text.length+' >>\nstream\n'+text+'\nendstream');
+   pos=cap-320;
+   const xref=pos;
+   await write('xref\n0 7\n0000000000 65535 f \n'+offsets.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 7 /Root 1 0 R >>\n');
+   const tail='\nstartxref\n'+xref+'\n%%EOF\n';
+   await write(' '.repeat(cap-pos-tail.length)+tail);
+   expect((await file.stat()).size).toBe(cap);
+  }finally{await file.close()}
+  await page.evaluate(()=>{
+   const read=Blob.prototype.arrayBuffer;
+   window.bytesRead=0;
+   Blob.prototype.arrayBuffer=function(){window.bytesRead+=this.size;return read.call(this)};
+  });
+  const sends=[];
+  page.on('request',r=>{if(r.method()==='POST')sends.push(r.url())});
+  await expect(page.locator('#brief-upload')).toContainText('500 MB');
+  await page.locator('#brief-file').setInputFiles(path);
+  await expect(page.locator('[name=brief]')).toHaveValue(/End of brief/);
+  expect(await page.evaluate(()=>window.bytesRead)).toBeLessThan(2*1024*1024);
+  await truncate(path,cap+1);
+  for(const lang of ['zh','ko']){
+   await page.locator('[data-language='+lang+']').click();
+   await page.locator('#brief-file').setInputFiles(path);
+   await expect(page.locator('#brief-error')).toContainText('500 MB');
+   await expect(page.locator('[name=brief]')).toHaveValue(/End of brief/);
+   await expect(page.locator('[data-action=ai-generate]')).toBeEnabled();
+  }
+  expect(sends).toEqual([]);
+ }finally{await rm(tmp,{recursive:true,force:true})}
+});
+
+test('cancel an in-progress document read without changing the previous text',async({page})=>{
+ await page.route('**/reader-office.mjs',r=>r.fulfill({contentType:'text/javascript',body:'self.onmessage=()=>{};'}));
+ await page.locator('[name=brief]').fill('尚在核对的需求');
+ await upload(page,'more.docx',docx('新文档'));
+ await expect(page.locator('[data-action=ai-generate]')).toBeDisabled();
+ await page.locator('#brief-options').getByText('取消').click();
+ await expect(page.locator('[name=brief]')).toHaveValue('尚在核对的需求');
+ await expect(page.locator('#brief-error')).toBeEmpty();
+ await expect(page.locator('[data-action=ai-generate]')).toBeEnabled();
+});

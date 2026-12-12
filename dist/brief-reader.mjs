@@ -1,18 +1,39 @@
 import {MAX_BRIEF, MAX_FILE, MAX_PAGES, EXTENSIONS} from './brief-limits.mjs';
 
-async function readPdf(bytes) {
+// Read only requested PDF ranges. A large, image-heavy pitch deck should
+// not require an additional full-size copy of the PDF on the UI thread.
+async function readPdf(file,signal,onPage) {
+  const chunk=256*1024;
+  const bytes=new Uint8Array(await file.slice(0,chunk).arrayBuffer());
   if(!new TextDecoder().decode(bytes.subarray(0,1024)).includes('%PDF-'))throw Error('invalid');
   const pdf=await import('./reader-pdf.mjs');
   pdf.GlobalWorkerOptions.workerSrc=new URL('./reader-pdf-worker.mjs',import.meta.url).href;
-  const task=pdf.getDocument({data:bytes,useWorkerFetch:false,useWasm:false,isEvalSupported:false,
+  signal.throwIfAborted();
+  const failure=Promise.withResolvers();
+  let closed=false;
+  const range=new pdf.PDFDataRangeTransport(file.size,bytes,true);
+  range.abort=()=>{closed=true};
+  range.requestDataRange=async (begin,end)=>{
+    try{
+      const data=new Uint8Array(await file.slice(begin,end).arrayBuffer());
+      if(data.length!==end-begin)throw Error('invalid');
+      if(!closed)range.onDataRange(begin,data);
+    }catch(e){if(!closed)failure.reject(e);}
+  };
+  const source=file.size<=chunk?{data:bytes}:{range,rangeChunkSize:chunk,disableStream:true,disableAutoFetch:true};
+  const task=pdf.getDocument({...source,useWorkerFetch:false,useWasm:false,isEvalSupported:false,
     verbosity:0,enableXfa:false,disableFontFace:true,stopAtErrors:true});
-  let timer;
+  const cancel=()=>failure.reject(signal.reason);
+  signal.addEventListener('abort',cancel,{once:true});
+  const timer=setTimeout(()=>failure.reject(Error('timeout')),120000);
   const extract=async()=>{
     const doc=await task.promise;
     if(doc.numPages>MAX_PAGES)throw Error('pages');
     const pages=[];
     let size=0;
     for(let i=1;i<=doc.numPages;i++){
+      signal.throwIfAborted();
+      onPage(i,doc.numPages);
       const page=await doc.getPage(i);
       const chunks=page.streamTextContent().getReader();
       let text='';
@@ -30,33 +51,44 @@ async function readPdf(bytes) {
     return pages;
   };
   try{
-    return await Promise.race([extract(),new Promise((_,reject)=>{
-      timer=setTimeout(()=>reject(Error('timeout')),45000);
-    })]);
+    return await Promise.race([extract(),failure.promise]);
   }catch(err){
     if(err.name==='PasswordException')throw Error('locked');
     throw err;
-  }finally{clearTimeout(timer);await task.destroy().catch(()=>{});}
+  }finally{
+    closed=true;
+    signal.removeEventListener('abort',cancel);
+    clearTimeout(timer);
+    await task.destroy().catch(()=>{});
+  }
 }
 
-function readOffice(bytes,ext){
+function readOffice(file,ext,signal){
   return new Promise((resolve,reject)=>{
     const worker=new Worker(new URL('./reader-office.mjs',import.meta.url),{type:'module'});
-    const stop=()=>{clearTimeout(timer);worker.terminate()};
-    const timer=setTimeout(()=>{stop();reject(Error('timeout'))},25000);
+    const cancel=()=>{stop();reject(signal.reason)};
+    const stop=()=>{
+      clearTimeout(timer);
+      worker.terminate();
+      signal.removeEventListener('abort',cancel);
+    };
+    signal.addEventListener('abort',cancel,{once:true});
+    const timer=setTimeout(()=>{stop();reject(Error('timeout'))},120000);
     worker.onmessage=({data})=>{stop();data.error?reject(Error(data.error)):resolve(data.pages)};
     worker.onerror=()=>{stop();reject(Error('invalid'))};
-    worker.postMessage({bytes,ext},[bytes.buffer]);
+    // File is a structured-cloned Blob handle; no 500 MB arrayBuffer().
+    try{worker.postMessage({file,ext});}catch(e){stop();reject(e)}
   });
 }
 
-export async function readBrief(file){
+export async function readBrief(file,{signal=new AbortController().signal,onPage=()=>{}}={}){
+  signal.throwIfAborted();
   const ext=file.name.split('.').pop().toLowerCase();
   if(!file.name.includes('.')||!EXTENSIONS.includes(ext))throw Error('format');
   if(!file.size)throw Error('empty');
-  if(file.size>MAX_FILE)throw Error('large');
-  const bytes=new Uint8Array(await file.arrayBuffer());
-  const pages=ext==='pdf'?await readPdf(bytes):await readOffice(bytes,ext);
+  if(file.size>MAX_FILE)throw Error('oversize');
+  const pages=ext==='pdf'?await readPdf(file,signal,onPage):await readOffice(file,ext,signal);
+  signal.throwIfAborted();
   const kind=ext==='pdf'?'PDF':ext.startsWith('ppt')?'PPT':'Word';
   const missing=[],hidden=[],parts=[];
   pages.forEach((value,i)=>{
