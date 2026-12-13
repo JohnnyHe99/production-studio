@@ -1,3 +1,4 @@
+import {rateText} from './rate-copy.mjs';
 import {latestQuote,quoteCurrent,activeInquiry} from './business.mjs';
 
 const strings={
@@ -33,7 +34,7 @@ const lanes=(projects,day)=>projects.filter(p=>p.phase==='business'||latestQuote
 export function deskHTML(projects,lang,filter,search,ui){
  const t=strings[lang],{today,esc,btn,u}=ui,items=lanes(projects,today());
  return `<section class="quote-desk">
- <div class="section-head"><h2>${t.heading}</h2><div class="actions">${btn(t.create,'new',true)}${btn(t.pick,'pick-quote')}</div></div>
+ <div class="section-head"><h2>${t.heading}</h2><div class="actions">${btn(rateText[lang].title,'rates',false)}${btn(t.create,'new',true)}${btn(t.pick,'pick-quote')}</div></div>
  <div class="desk-tools"><div class="filters">${['current','ready','pending','revise','accepted','new','archive'].map(k=>{
   const n=items.filter(({p,s})=>k==='current'?inQuotes(p):s===k).length;
   return `<button data-quote-filter="${k}" aria-pressed="${k===filter}" class="${k===filter?'active':''}">${t[k]} <span>${n}</span></button>`;

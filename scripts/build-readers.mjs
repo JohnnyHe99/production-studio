@@ -28,7 +28,9 @@ export async function buildReaders(){
     bundle:true, minify:true, platform:'browser', format:'esm', target:'es2022', legalComments:'inline'});
   await build({entryPoints:['readers/visual-office.mjs'],outfile:'dist/reader-embedded.mjs',
     bundle:true,minify:true,platform:'browser',format:'esm',target:'es2022',legalComments:'inline'});
-  const notices = await Promise.all(['pdfjs-dist','@zip.js/zip.js','saxes','xmlchars'].map(async name=>{
+  await build({entryPoints:['readers/rate-worker.mjs'],outfile:'dist/reader-rates.mjs',
+    bundle:true,minify:true,platform:'browser',format:'esm',target:'es2022',legalComments:'inline'});
+  const notices = await Promise.all(['xlsx','pdfjs-dist','@zip.js/zip.js','saxes','xmlchars'].map(async name=>{
     const base='node_modules/'+name+'/';
     const license = name==='saxes'?await readFile('readers/LICENSE-saxes.txt','utf8'):await readFile(base+'LICENSE','utf8').catch(()=>readFile(base+'LICENSE.txt','utf8'));
     return name+'\n'+license;

@@ -1,3 +1,4 @@
+import {rateText} from './rate-copy.mjs';
 import {sections,units,days,label,calculateProduction,MAX_LINES} from './production-quote.mjs';
 
 const copy={
@@ -33,7 +34,7 @@ export function productionForm(q,currency,lang,ui){
  const t=copy[lang],{field,select,btn}=ui,x=q?.production;
  const lines=x?.lines||[{section:'production',day:'prep',unit:'person'}];
  return `<div class="production-sheet" hidden>
-  <div class="section-head"><h3>${t.lines} · ${currency}</h3></div><p class="small muted">${t.tip}</p>
+  <div class="section-head"><h3>${t.lines} · ${currency}</h3>${btn(rateText[lang].picker,'use-rates',false)}</div><p class="small muted">${t.tip}</p>
   <div class="fee-lines">${lines.map(v=>rowHTML(v,currency,lang,ui)).join('')}</div>
   <div class="actions">${btn(t.add,'add-fee',true)}</div>
   <div class="fee-summary"><div>

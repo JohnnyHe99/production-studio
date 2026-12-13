@@ -15,8 +15,9 @@
     "fflate": "0.8.4"
   },
   "dependencies": {
+    "@zip.js/zip.js": "2.25.1",
     "pdfjs-dist": "6.5.438",
     "saxes": "6.0.0",
-    "@zip.js/zip.js": "2.25.1"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   }
 }

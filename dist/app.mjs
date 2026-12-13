@@ -1,3 +1,4 @@
+import {mountRates,openRatePicker} from './rate-ui.mjs';
 import {showCustomerVersion} from './client-sheet.mjs';
 import {deskCopy,deskHTML,deskRows,inQuotes} from './quote-desk.mjs';
 import {productionText,readProduction,changeFeeRows} from './production-ui.mjs';
@@ -41,18 +42,20 @@ function restoreDraft(){try{const x=JSON.parse(localStorage.getItem(DRAFT_KEY)||
 function startDraft(){ai.mode='standard';restoreDraft();step=0;ai.result=null;ai.error='';ai.lastMetrics=null;go('new');checkAIStatus();}
 function sample(){const u=c();draft={...emptyDraft(),name:u.sampleName,client:u.sampleClient,brief:u.sampleBrief,clientCap:'20000',unresolved:u.sampleUnresolved,deliverables:u.sampleVideos.map((title,i)=>({id:uid(),title,seconds:i?15:30,aspect:'9:16',platform:u.samplePlatform})),tasks:u.sampleTasks.map(title=>({id:uid(),title,due:'',priority:2}))};saveDraft();render();}
 function dueLabel(t){return !t.due?c().dueUnset:t.due<today()?`${c().overdue} · ${t.due}`:t.due===today()?c().todayDue:`${c().dueLabel} ${t.due}`;}
-function header(){const u=c();return `<header class="topbar"><button class="brand" data-action="home"><span>STUDIO</span> / ${u.brand}</button><div class="top-actions"><button class="btn secondary small" data-action="export">${u.backup}</button><button class="btn secondary small" data-action="import">${u.restore}</button><div class="language" role="group" aria-label="${u.lang}"><button data-language="zh" aria-pressed="${lang==='zh'}">中文</button><button data-language="ko" aria-pressed="${lang==='ko'}">한국어</button></div>${btn(u.newProject,'new')}</div></header>`;}
+function header(){const u=c();return `<header class="topbar"><button class="brand" data-action="home"><span>STUDIO</span> / ${u.brand}</button><div class="top-actions">${route()==='rates'?'':`<button class="btn secondary small" data-action="export">${u.backup}</button><button class="btn secondary small" data-action="import">${u.restore}</button>`}<div class="language" role="group" aria-label="${u.lang}"><button data-language="zh" aria-pressed="${lang==='zh'}">中文</button><button data-language="ko" aria-pressed="${lang==='ko'}">한국어</button></div>${btn(u.newProject,'new')}</div></header>`;}
 function footer(){const u=c();return `<footer class="local-note"><strong>${u.local}</strong><div><p>${u.localNote}</p><div class="actions"><button class="text-button" data-action="export">${u.backup}</button><button class="text-button" data-action="import">${u.restore}</button></div></div></footer>`;}
-let disposeVisual;
+let disposeVisual,disposeRates;
+const rateUI=()=>({field,select,btn,esc,money,download,notify,go});
 const renderedQuotes=new WeakMap();
 function quoteState(p){
  const q=latestQuote(p),v=p.business;
  return JSON.stringify([requirementSnapshot(p),v.revision,v.confirmedRevision,v.status,v.draft,
   p.finance.clientCap,q?.id,q?.amount,q?.accepted]);
 }
-function render(){disposeVisual?.();disposeVisual=null;document.documentElement.lang=lang==='ko'?'ko':'zh-CN';document.title='STUDIO · '+c().brand;if(fatal){app.innerHTML=header()+`<main><div class="error"><h1>${c().loadError}</h1><div class="spacer"></div>${btn(c().rawBackup,'raw')}</div></main>`;return;}
- let body;if(route()==='new'){if(!draft)restoreDraft();body=wizard();}else if(route().startsWith('project/')||route().startsWith('business/')||quotePage()){body=project()?(project().phase==='business'||route().startsWith('business/')||quotePage()?businessDetail(project(),lang,quotePage()?'quote':['requirements','quote','start'].includes(route().split('/')[2])?route().split('/')[2]:'requirements',{esc,btn,field,area,select,money,baseFields,c,today}):detail(project())):`<div class="empty"><h2>${c().missing}</h2>${btn(c().backHome,'home')}</div>`;}else body=dashboard();
- app.innerHTML=header()+`<main>${body}${footer()}</main><input id="backup-file" class="sr-only" type="file" accept=".json,application/json"><dialog id="editor"></dialog>`;
+function render(){disposeRates?.();disposeRates=null;disposeVisual?.();disposeVisual=null;document.documentElement.lang=lang==='ko'?'ko':'zh-CN';document.title='STUDIO · '+c().brand;if(fatal){app.innerHTML=header()+`<main><div class="error"><h1>${c().loadError}</h1><div class="spacer"></div>${btn(c().rawBackup,'raw')}</div></main>`;return;}
+ let body;if(route()==='rates')body='<section class="rate-book"></section>';else if(route()==='new'){if(!draft)restoreDraft();body=wizard();}else if(route().startsWith('project/')||route().startsWith('business/')||quotePage()){body=project()?(project().phase==='business'||route().startsWith('business/')||quotePage()?businessDetail(project(),lang,quotePage()?'quote':['requirements','quote','start'].includes(route().split('/')[2])?route().split('/')[2]:'requirements',{esc,btn,field,area,select,money,baseFields,c,today}):detail(project())):`<div class="empty"><h2>${c().missing}</h2>${btn(c().backHome,'home')}</div>`;}else body=dashboard();
+ app.innerHTML=header()+`<main>${body}${route()==='rates'?'':footer()}</main><input id="backup-file" class="sr-only" type="file" accept=".json,application/json"><dialog id="editor"></dialog>`;
+ if(route()==='rates')disposeRates=mountRates(app.querySelector('.rate-book'),lang,rateUI());
  const quoteForm=app.querySelector('#biz-quote');
  for(const form of app.querySelectorAll('#biz-quote,#biz-accept-quote,#biz-start'))renderedQuotes.set(form,quoteState(project()));
  if(quoteForm){
@@ -122,7 +125,8 @@ function previewAcceptanceChange(form){
 }
 function download(value,name){const url=URL.createObjectURL(new Blob([value],{type:'application/json;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
- if(b.closest('.print-dialog'))return;
+ if(b.closest('.print-dialog,.rate-book'))return;
+ if(b.dataset.action==='use-rates'){disposeRates=openRatePicker(b.closest('form'),lang,rateUI());return;}
  if(b.dataset.action==='preview-quote'){showCustomerVersion(project(),b.dataset.id,lang,deskUI());return;}
  if(b.dataset.action==='jump-quote'){
   const record=app.querySelector('.quote-record');
@@ -139,6 +143,7 @@ app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return
  if(b.dataset.filter){filter=b.dataset.filter;render();return;}
  if(b.dataset.tab){tab=b.dataset.tab;render();return;}
  const a=b.dataset.action;
+ if(a==='rates'){go('rates');return;}
  if(a==='open-quote'){go('quote/'+b.dataset.id);return;}
  if(a==='pick-quote'||a==='back-quotes'){quoteFilter=a==='pick-quote'?'new':'current';search='';go('home/quotes');return;}
  if(a==='add-fee'||a==='remove-fee'){changeFeeRows(b,lang,{field,select,btn});return;}
@@ -252,7 +257,7 @@ async function generateAI(){
  }catch(e){if(!controller.signal.aborted&&ai.controller===controller){ai.error=e.message;ai.lastMetrics??={elapsedMs:elapsed(),partial:true};}}
  finally{clearInterval(tick);clearTimeout(timer);if(ai.controller===controller){ai.busy=false;ai.controller=null;if(route()==='new'){render();document.querySelector(ai.result?'.ai-preview':'.ai-panel')?.scrollIntoView({block:'start',behavior:'smooth'});}}}
 }
-checkAIStatus();
+if(route()==='new')checkAIStatus();
 
 function handleBusinessForm(form,f,action='save'){
  const b=bc(),pid=project()?.id;if(!pid)return;

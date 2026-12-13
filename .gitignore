@@ -29,3 +29,5 @@ dist/reader-*.mjs
 *.pem
 *.key
 ~$*
+
+studio-rates-*.json
