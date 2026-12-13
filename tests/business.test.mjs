@@ -63,3 +63,36 @@ test('legacy films and text notes remain compatible with existing snapshots',()=
  const copy=normalizeStore({version:1,projects:[p]}).projects[0];
  assert.ok(quoteCurrent(copy));assert.equal(copy.deliverables[0].category,'film');
 });
+
+import {calculateProduction,sanitizeDraft} from '../dist/production-quote.mjs';
+import {inQuotes} from '../dist/quote-desk.mjs';
+const feeInput={lines:[
+ {name:'Prep',section:'crew',day:'light',unit:'person',qty:'2',duration:'0.5',rate:'400'},
+ {name:'Camera',section:'equipment',day:'shoot',unit:'kit',qty:'3',duration:'1',rate:'200'},
+ {name:'Edit',section:'post',day:'post',unit:'job',qty:'1',duration:'1',rate:'0'}
+],percent:'10',fx:'USD',exchange:'8'};
+test('production estimate sums only cost lines, hands over approved base currency and restores the saved quote',()=>{
+ const p=inquiry();assert.equal(inQuotes(p),false);
+ const b=confirmed();assert.ok(inQuotes(b));
+ const q=addQuote(b,{kind:'formal',amount:'1',currency:'CNY',production:feeInput,cost:'700',tax:'as agreed',terms:'test',scope:'test',validUntil:'2099-01-01'});
+ assert.equal(q.amount,1100);assert.equal(q.production.fee,100);assert.equal(q.production.converted,137.5);
+ const restored=normalizeStore({version:1,projects:[b]}).projects[0];
+ assert.deepEqual(restored.business.quotes[0].production,q.production);
+ acceptQuote(restored,evidence,day);assert.equal(restored.finance.contract,null);
+ restored.business.draft=sanitizeDraft({revision:1,production:feeInput});
+ assert.throws(()=>startProduction(restored,checks,day),/draftPending/);
+ restored.business.draft=null;startProduction(restored,checks,day);
+ assert.equal(restored.finance.contract,1100);assert.equal(restored.finance.cost,700);
+ assert.equal(restored.finance.received,null);assert.equal(inQuotes(restored),false);
+ q.production.lines[0].rate=10;assert.throws(()=>normalizeStore({version:1,projects:[b]}),/INVALID_BACKUP/);
+});
+test('reject partial lines, invalid exchange, double pricing and fractional won',()=>{
+ for(const opt of [{exchange:'0'},{fx:'KRW'},{percent:-1},{percent:101},{lines:[]}])
+  assert.throws(()=>calculateProduction({...feeInput,...opt},'KRW'),/sheetError/);
+ for(const line of [{qty:''},{rate:'0.01'},{name:'  '},{section:'none'},{duration:0}]){
+  assert.throws(()=>calculateProduction({...feeInput,lines:[{...feeInput.lines[0],...line}]},'KRW'),/sheetError/);
+ }
+ assert.throws(()=>addQuote(confirmed(),{pricing:{},production:feeInput}),/sheetError/);
+ const tiny={lines:[{...feeInput.lines[0],rate:0.01,qty:1}],percent:0};
+ assert.equal(calculateProduction(tiny,'CNY').amount,0.01);
+});

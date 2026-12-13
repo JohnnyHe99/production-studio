@@ -1,3 +1,7 @@
+import {showCustomerVersion} from './client-sheet.mjs';
+import {deskCopy,deskHTML,deskRows,inQuotes} from './quote-desk.mjs';
+import {productionText,readProduction,changeFeeRows} from './production-ui.mjs';
+import {sanitizeDraft} from './production-quote.mjs';
 import {assetCopy,assetFields,validAsset,grouped,assetDescription,assetHeading,assetInputs,toggleAssetFields} from './assets.mjs';
 import {priceInput,refreshPrices} from './pricing-ui.mjs';
 import {modePicker,reportCopy,savedReport,metricsHTML} from './report.mjs';
@@ -11,7 +15,7 @@ import {COPY} from './i18n.mjs';
 import {STORE_KEY,DRAFT_KEY,STAGES,uid,today,safeURL,emptyDraft,readStore,changeStore,commitDraft,mergeBackup,finances,rankedTasks,validateDraft,fromDraft,requiresReacceptance,reviseDeliverable,removeProject} from './model.mjs';
 const app=document.querySelector('#app');let lang='zh',data={version:1,projects:[]},fatal=false,raw='',draft=null,step=0,tab='deliverables',filter='current',search='',toastTimer;
 try{lang=localStorage.getItem('production-studio:language')==='ko'?'ko':'zh';data=readStore(localStorage);}catch{fatal=true;try{raw=localStorage.getItem(STORE_KEY)||'';}catch{}}
-let workspace='business',businessFilter='current',bizDirty=false;const dirtyBusinessForms=new Set();
+let workspace='business',quoteFilter='current',businessFilter='current',bizDirty=false;const dirtyBusinessForms=new Set();
 let ai={mode:'standard',busy:false,result:null,error:'',configured:null,base:'',controller:null};
 const c=()=>COPY[lang];
 const bc=()=>BUSINESS_COPY[lang];
@@ -23,6 +27,8 @@ const options=(values,current)=>values.map(([v,l])=>`<option value="${esc(v)}" $
 const select=(label,name,values,current)=>`<label class="field"><span>${esc(label)}</span><select name="${name}">${options(values,current)}</select></label>`;
 const priorities=()=>c().priorities.map((s,i)=>[i+1,s]);
 const route=()=>location.hash.slice(1)||'home';
+const quotePage=()=>route().startsWith('quote/')||route().endsWith('/quote');
+const deskUI=()=>({u:c(),b:bc(),esc,btn,today,money});
 const project=()=>data.projects.find(p=>p.id===route().split('/')[1]);
 const money=(v,currency='CNY')=>v===null?c().unknown:new Intl.NumberFormat(lang==='ko'?'ko-KR':'zh-CN',{style:'currency',currency,maximumFractionDigits:currency==='KRW'?0:2}).format(v);
 const lines=s=>esc(s).replaceAll('\n','<br>');
@@ -38,10 +44,20 @@ function dueLabel(t){return !t.due?c().dueUnset:t.due<today()?`${c().overdue} ·
 function header(){const u=c();return `<header class="topbar"><button class="brand" data-action="home"><span>STUDIO</span> / ${u.brand}</button><div class="top-actions"><button class="btn secondary small" data-action="export">${u.backup}</button><button class="btn secondary small" data-action="import">${u.restore}</button><div class="language" role="group" aria-label="${u.lang}"><button data-language="zh" aria-pressed="${lang==='zh'}">中文</button><button data-language="ko" aria-pressed="${lang==='ko'}">한국어</button></div>${btn(u.newProject,'new')}</div></header>`;}
 function footer(){const u=c();return `<footer class="local-note"><strong>${u.local}</strong><div><p>${u.localNote}</p><div class="actions"><button class="text-button" data-action="export">${u.backup}</button><button class="text-button" data-action="import">${u.restore}</button></div></div></footer>`;}
 let disposeVisual;
+const renderedQuotes=new WeakMap();
+function quoteState(p){
+ const q=latestQuote(p),v=p.business;
+ return JSON.stringify([requirementSnapshot(p),v.revision,v.confirmedRevision,v.status,v.draft,
+  p.finance.clientCap,q?.id,q?.amount,q?.accepted]);
+}
 function render(){disposeVisual?.();disposeVisual=null;document.documentElement.lang=lang==='ko'?'ko':'zh-CN';document.title='STUDIO · '+c().brand;if(fatal){app.innerHTML=header()+`<main><div class="error"><h1>${c().loadError}</h1><div class="spacer"></div>${btn(c().rawBackup,'raw')}</div></main>`;return;}
- let body;if(route()==='new'){if(!draft)restoreDraft();body=wizard();}else if(route().startsWith('project/')||route().startsWith('business/')){body=project()?(project().phase==='business'||route().startsWith('business/')?businessDetail(project(),lang,['requirements','quote','start'].includes(route().split('/')[2])?route().split('/')[2]:'requirements',{esc,btn,field,area,select,money,baseFields,c,today}):detail(project())):`<div class="empty"><h2>${c().missing}</h2>${btn(c().backHome,'home')}</div>`;}else body=dashboard();
+ let body;if(route()==='new'){if(!draft)restoreDraft();body=wizard();}else if(route().startsWith('project/')||route().startsWith('business/')||quotePage()){body=project()?(project().phase==='business'||route().startsWith('business/')||quotePage()?businessDetail(project(),lang,quotePage()?'quote':['requirements','quote','start'].includes(route().split('/')[2])?route().split('/')[2]:'requirements',{esc,btn,field,area,select,money,baseFields,c,today}):detail(project())):`<div class="empty"><h2>${c().missing}</h2>${btn(c().backHome,'home')}</div>`;}else body=dashboard();
  app.innerHTML=header()+`<main>${body}${footer()}</main><input id="backup-file" class="sr-only" type="file" accept=".json,application/json"><dialog id="editor"></dialog>`;
- refreshPrices(app.querySelector('#biz-quote'),project(),lang,money);
+ const quoteForm=app.querySelector('#biz-quote');
+ for(const form of app.querySelectorAll('#biz-quote,#biz-accept-quote,#biz-start'))renderedQuotes.set(form,quoteState(project()));
+ if(quoteForm){
+  refreshPrices(quoteForm,project(),lang,money);
+ }
  if(!ai.busy&&route()==='new'&&step===0)disposeVisual=attachUpload(app.querySelector('#wizard'),lang,()=>{
    collectDraft();saveDraft();ai.result=null;ai.error='';ai.lastMetrics=null;
    app.querySelector('.ai-preview')?.remove();app.querySelector('.ai-error')?.remove();
@@ -52,17 +68,18 @@ function render(){disposeVisual?.();disposeVisual=null;document.documentElement.
  if(ai.busy)app.querySelectorAll("button,input,textarea,select").forEach(x=>{if(x.dataset.action!=="ai-cancel")x.disabled=true;});
 }
 function dashboard(){
- const u=c(),b=bc(),tasks=rankedTasks(data.projects),inquiries=data.projects.filter(activeInquiry),active=data.projects.filter(p=>p.phase==='execution'&&p.stage!=='archived');workspace=route()==='home/execution'?'execution':'business';let hasDraft=false;try{hasDraft=!!localStorage.getItem(DRAFT_KEY);}catch{}
+ const u=c(),b=bc(),tasks=rankedTasks(data.projects),inquiries=data.projects.filter(activeInquiry),active=data.projects.filter(p=>p.phase==='execution'&&p.stage!=='archived');workspace=route()==='home/execution'?'execution':route()==='home/quotes'?'quotes':'business';let hasDraft=false;try{hasDraft=!!localStorage.getItem(DRAFT_KEY);}catch{}
  const date=new Intl.DateTimeFormat(lang==='ko'?'ko-KR':'zh-CN',{timeZone:'Asia/Seoul',month:'long',day:'numeric',weekday:'long'}).format(new Date());
- const followups=inquiries.filter(p=>p.business.nextAction).sort((a,b)=>(a.business.nextDate||'9999').localeCompare(b.business.nextDate||'9999'));
+ const t=deskCopy(lang),quoteCount=data.projects.filter(inQuotes).length;
+ const followups=inquiries.filter(p=>!inQuotes(p)&&p.business.nextAction).sort((a,b)=>(a.business.nextDate||'9999').localeCompare(b.business.nextDate||'9999'));
  return `<div class="intro dashboard-intro"><div><p class="studio-motto">${u.motto}</p><h1>${u.hero}</h1><p class="sub">${u.heroSub}</p></div><div class="actions">${hasDraft?btn(u.continueDraft,'new',true):''}<span class="muted small">${esc(date)}</span></div></div>
  <div class="stats"><div class="stat"><strong>${inquiries.length}</strong><span>${b.openCount}</span></div><div class="stat"><strong>${active.length}</strong><span>${b.productionCount}</span></div><div class="stat"><strong>${tasks.length}</strong><span>${b.taskCount}</span></div></div>
- <nav class="workspace-nav" aria-label="${u.home}">${['business','execution'].map(x=>`<button data-workspace="${x}" aria-pressed="${workspace===x}"><strong>${b[x]}</strong><span>${b[x+'Sub']}</span></button>`).join('')}</nav>
- ${workspace==='business'?`<section><div class="section-head"><h2>${b.followups}</h2></div><div class="cards">${followups.length?followups.slice(0,3).map(p=>`<article class="card"><span class="badge">${b.business}</span><p class="muted small">${esc(p.name)} · ${esc(p.business.nextDate||u.dueUnset)}</p><h3>${esc(p.business.nextAction)}</h3><div class="spacer"></div>${btn(b.open,'open',true,`data-id="${esc(p.id)}"`)}</article>`).join(''):`<p class="muted">${b.noFollowups}</p>`}</div></section>`:`<section><div class="section-head"><h2>${u.today}</h2><span class="muted small">${u.sortHint}</span></div><div class="cards">${tasks.length?tasks.slice(0,3).map(t=>`<article class="card task-card"><div class="inline"><span class="badge">${esc(dueLabel(t))}</span><span class="muted small">${u.priorities[t.priority-1]}</span></div><p class="muted small">${esc(t.projectName)}</p><h3>${esc(t.title)}</h3><div class="actions"><label class="checkbox"><input type="checkbox" data-task="${esc(t.id)}" data-project="${esc(t.projectId)}">${u.complete}</label><button class="text-button" data-action="open" data-id="${esc(t.projectId)}">${u.openProject}</button></div></article>`).join(''):`<p class="muted">${u.noTasks}</p>`}</div></section>`}
- <section class="projects-section"><div class="section-head"><h2>${b[workspace]}</h2><div class="filters">${(workspace==='business'?['current','all','paused','lost']:['current','all','archived']).map(x=>`<button class="${(workspace==='business'?businessFilter:filter)===x?'active':''}" ${workspace==='business'?'data-business-filter':'data-filter'}="${x}">${workspace==='business'?b[x]:u[x]}</button>`).join('')}</div></div><label class="field search"><span class="sr-only">${u.search}</span><input type="search" id="project-search" value="${esc(search)}" placeholder="${u.search}"></label><div class="project-list" id="project-list">${projectRows()}</div></section>`;
+ <nav class="workspace-nav" aria-label="${u.home}">${['business','quotes','execution'].map(x=>`<button data-workspace="${x}" aria-pressed="${workspace===x}"><strong>${x==='quotes'?t.heading:b[x]} <small>${x==='quotes'?quoteCount:x==='business'?inquiries.length-quoteCount:active.length}</small></strong><span>${x==='quotes'?t.sub:b[x+'Sub']}</span></button>`).join('')}</nav>
+ ${workspace==='quotes'?deskHTML(data.projects,lang,quoteFilter,search,deskUI()):`${workspace==='business'?`<section><div class="section-head"><h2>${b.followups}</h2></div><div class="cards">${followups.length?followups.slice(0,3).map(p=>`<article class="card"><span class="badge">${b.business}</span><p class="muted small">${esc(p.name)} · ${esc(p.business.nextDate||u.dueUnset)}</p><h3>${esc(p.business.nextAction)}</h3><div class="spacer"></div>${btn(b.open,'open',true,`data-id="${esc(p.id)}"`)}</article>`).join(''):`<p class="muted">${b.noFollowups}</p>`}</div></section>`:`<section><div class="section-head"><h2>${u.today}</h2><span class="muted small">${u.sortHint}</span></div><div class="cards">${tasks.length?tasks.slice(0,3).map(t=>`<article class="card task-card"><div class="inline"><span class="badge">${esc(dueLabel(t))}</span><span class="muted small">${u.priorities[t.priority-1]}</span></div><p class="muted small">${esc(t.projectName)}</p><h3>${esc(t.title)}</h3><div class="actions"><label class="checkbox"><input type="checkbox" data-task="${esc(t.id)}" data-project="${esc(t.projectId)}">${u.complete}</label><button class="text-button" data-action="open" data-id="${esc(t.projectId)}">${u.openProject}</button></div></article>`).join(''):`<p class="muted">${u.noTasks}</p>`}</div></section>`}
+ <section class="projects-section"><div class="section-head"><h2>${b[workspace]}</h2><div class="filters">${(workspace==='business'?['current','all','paused','lost']:['current','all','archived']).map(x=>`<button class="${(workspace==='business'?businessFilter:filter)===x?'active':''}" ${workspace==='business'?'data-business-filter':'data-filter'}="${x}">${workspace==='business'?b[x]:u[x]}</button>`).join('')}</div></div><label class="field search"><span class="sr-only">${u.search}</span><input type="search" id="project-search" value="${esc(search)}" placeholder="${u.search}"></label><div class="project-list" id="project-list">${projectRows()}</div></section>`}`;
 }
-function projectRows(){const u=c(),b=bc(),hasRecords=data.projects.some(p=>p.phase===workspace);const list=data.projects.filter(p=>p.phase===workspace&&`${p.name} ${p.client}`.toLowerCase().includes(search.toLowerCase())&&(workspace==='business'?(businessFilter==='all'||(businessFilter==='current'?activeInquiry(p):p.business.status===businessFilter)):(filter==='all'||(filter==='archived'?p.stage==='archived':p.stage!=='archived'))));
- return list.length?list.map(p=>{const done=p.tasks.filter(t=>t.done).length,next=rankedTasks([p])[0],q=latestQuote(p);return `<article class="project-row"><div><h3><button class="title" data-action="open" data-id="${esc(p.id)}">${esc(p.name)}</button></h3><p class="muted small">${esc(p.client||u.emptyMeta)} · ${p.deliverables.length} ${u.items}</p><p class="muted small">${esc(p.deliveryDate||u.dateUnset)}</p></div><div>${workspace==='business'?`<span class="badge">${b.states[p.business.status]}</span><p class="small muted">${q?'V'+q.number+' · '+money(q.amount,q.currency):b.noQuote}</p><p class="small">${esc(p.business.nextAction||p.business.reasonNote||u.noNext)}</p>`:`<span class="badge">${u.stages[p.stage]}</span><div class="progress" aria-hidden="true"><span style="width:${p.tasks.length?Math.round(done/p.tasks.length*100):0}%"></span></div><p class="small muted">${u.taskProgress} ${done}/${p.tasks.length} · ${u.accepted} ${p.deliverables.filter(d=>d.accepted).length}/${p.deliverables.length}</p><p class="small">${esc(next?.title||u.noNext)}</p>`}</div>${btn(workspace==='business'?b.open:u.openProject,'open',true,`data-id="${esc(p.id)}"`)}</article>`;}).join(''):`<div class="empty"><h2>${search?u.noResults:hasRecords?b.noFilteredRecords:workspace==='business'?b.noBusiness:b.noExecution}</h2><p class="muted">${search||hasRecords?b.filterEmpty:workspace==='business'?b.businessEmpty:b.executionEmpty}</p>${btn(b.newInquiry,'new')}</div>`;}
+function projectRows(){if(workspace==='quotes')return deskRows(data.projects,lang,quoteFilter,search,deskUI());const u=c(),b=bc(),hasRecords=data.projects.some(p=>p.phase===workspace);const list=data.projects.filter(p=>p.phase===workspace&&`${p.name} ${p.client}`.toLowerCase().includes(search.toLowerCase())&&(workspace==='business'?(businessFilter==='all'||(businessFilter==='current'?activeInquiry(p)&&!inQuotes(p):p.business.status===businessFilter)):(filter==='all'||(filter==='archived'?p.stage==='archived':p.stage!=='archived'))));
+ return list.length?list.map(p=>{const done=p.tasks.filter(t=>t.done).length,next=rankedTasks([p])[0],q=latestQuote(p);return `<article class="project-row"><div><h3><button class="title" data-action="open" data-id="${esc(p.id)}">${esc(p.name)}</button></h3><p class="muted small">${esc(p.client||u.emptyMeta)} · ${p.deliverables.length} ${u.items}</p><p class="muted small">${esc(p.deliveryDate||u.dateUnset)}</p></div><div>${workspace==='business'?`<span class="badge">${b.states[p.business.status]}</span><p class="small muted">${q?'V'+q.number+' · '+money(q.amount,q.currency):b.noQuote}</p><p class="small">${esc(p.business.nextAction||p.business.reasonNote||u.noNext)}</p>`:`<span class="badge">${u.stages[p.stage]}</span><div class="progress" aria-hidden="true"><span style="width:${p.tasks.length?Math.round(done/p.tasks.length*100):0}%"></span></div><p class="small muted">${u.taskProgress} ${done}/${p.tasks.length} · ${u.accepted} ${p.deliverables.filter(d=>d.accepted).length}/${p.deliverables.length}</p><p class="small">${esc(next?.title||u.noNext)}</p>`}</div><div class="actions">${btn(workspace==='business'?b.open:u.openProject,'open',true,`data-id="${esc(p.id)}"`)}${workspace==='business'&&activeInquiry(p)?btn(deskCopy(lang).action,'open-quote',true,`data-id="${esc(p.id)}"`):''}</div></article>`;}).join(''):`<div class="empty"><h2>${search?u.noResults:hasRecords?b.noFilteredRecords:workspace==='business'?b.noBusiness:b.noExecution}</h2><p class="muted">${search||hasRecords?b.filterEmpty:workspace==='business'?b.businessEmpty:b.executionEmpty}</p>${btn(b.newInquiry,'new')}</div>`;}
 function baseFields(p,editing=false,upload=false){const u=c();return `${field(u.projectName+' · '+u.requiredMark,'name',p.name,'text','required maxlength="160" placeholder="'+u.projectNameHint+'"')}${field(u.client+' · '+u.optional,'client',p.client,'text','maxlength="160"')}${upload?uploadHTML(lang):''}${area(u.brief+' · '+u.requiredMark,'brief',p.brief,6)}${upload?'':area(assetCopy(lang).extras,'otherDeliverables',p.otherDeliverables,2)}${area(u.refs+' · '+u.optional,'referenceText',p.referenceText,2,u.refsHint)}${upload?visualHTML(lang):''}<div class="grid-2">${field(u.reviewDate,'reviewDate',p.reviewDate,'date')}${field(u.deliveryDate,'deliveryDate',p.deliveryDate,'date')}</div><p class="muted small">${u.dateHint}</p>${editing?select(u.stage,'stage',STAGES.map(x=>[x,u.stages[x]]),p.stage):''}`;}
 function videoForm(v,i){const u=c();return `<div class="field-row" data-video-row="${i}"><div class="row-top"><strong>${u.deliverables} ${i+1}</strong><button type="button" class="text-button" data-action="remove-video" data-index="${i}">${u.remove}</button></div>${assetInputs(v,lang,{field,select,u},'video-','-'+i)}</div>`;}
 function draftAssets(){
@@ -105,15 +122,34 @@ function previewAcceptanceChange(form){
 }
 function download(value,name){const url=URL.createObjectURL(new Blob([value],{type:'application/json;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.closest('.print-dialog'))return;
+ if(b.dataset.action==='preview-quote'){showCustomerVersion(project(),b.dataset.id,lang,deskUI());return;}
+ if(b.dataset.action==='jump-quote'){
+  const record=app.querySelector('.quote-record');
+  if(record){record.open=true;record.scrollIntoView({block:'start'});}
+  return;
+ }
  if(bizDirty&&!b.closest('form[id^="biz-"]')){if(!confirm(lang==='ko'?'저장하지 않은 입력을 버리고 이동할까요?':'有尚未保存的内容，放弃这些修改并切换吗？'))return;bizDirty=false;dirtyBusinessForms.clear();}
- if(b.dataset.workspace){search='';go(b.dataset.workspace==='execution'?'home/execution':'home');return;}
+ if(b.dataset.workspace){search='';quoteFilter='current';businessFilter='current';go(b.dataset.workspace==='execution'?'home/execution':b.dataset.workspace==='quotes'?'home/quotes':'home');return;}
+ if(b.dataset.quoteFilter){quoteFilter=b.dataset.quoteFilter;search='';render();return;}
  if(b.dataset.businessFilter){businessFilter=b.dataset.businessFilter;render();return;}
- if(b.dataset.businessTab){go('business/'+project().id+'/'+b.dataset.businessTab);return;}
+ if(b.dataset.businessTab){go(b.dataset.businessTab==='quote'?'quote/'+project().id:'business/'+project().id+'/'+b.dataset.businessTab);return;}
  if(b.dataset.language){lang=b.dataset.language;
   if(ai.result)ai.base=JSON.stringify({...JSON.parse(ai.base),language:lang});try{localStorage.setItem('production-studio:language',lang);}catch{}render();return;}
  if(b.dataset.filter){filter=b.dataset.filter;render();return;}
  if(b.dataset.tab){tab=b.dataset.tab;render();return;}
  const a=b.dataset.action;
+ if(a==='open-quote'){go('quote/'+b.dataset.id);return;}
+ if(a==='pick-quote'||a==='back-quotes'){quoteFilter=a==='pick-quote'?'new':'current';search='';go('home/quotes');return;}
+ if(a==='add-fee'||a==='remove-fee'){changeFeeRows(b,lang,{field,select,btn});return;}
+ if(a==='save-quote-draft'||a==='discard-quote-draft'){
+  const form=b.closest('form'),discard=a==='discard-quote-draft',t=productionText(lang);
+  if(discard&&!confirm(t.sure))return;
+  const v=project().business;
+  if(!discard&&v.draft&&v.draft.revision!==v.revision&&!confirm(t.replace))return;
+  if([...dirtyBusinessForms].some(k=>k!==form.id)){notify(lang==='ko'?'먼저 후속 연락 내용을 저장하세요.':'请先保存商务跟进的修改。');return;}
+  handleBusinessForm(form,Object.fromEntries(new FormData(form)),discard?'discard':'draft');return;
+ }
  if(a==='remove-proposed'){if(confirm(c().confirmRemove)&&updateProject(project().id,p=>{if(p.phase!=='business')throw Error('alreadyStarted');const before=requirementSnapshot(p);p.deliverables=p.deliverables.filter(d=>d.id!==b.dataset.id);invalidateRequirements(p,before);})){render();notify(c().saved);}return;}
  if(a==='commercial'){go('business/'+project().id+'/start');return;}
  if(a==='delete-project'){deleteProjectDialog();return;}
@@ -126,7 +162,10 @@ app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return
  if(a==='ai-dismiss'){ai.result=null;ai.error='';ai.lastMetrics=null;render();return;}
  if(a==='ai-apply'){collectDraft();if(ai.base!==JSON.stringify({id:draft.id,...agentInput(draft,lang)})){notify(AI_COPY[lang].stale);return;}const previous=draft;draft=mergePlan(draft,ai.result,uid);if(!saveDraft()){draft=previous;return;}ai.result=null;step=1;render();notify(AI_COPY[lang].added);window.scrollTo({top:0});return;}
 
- if(a==='home')go(project()?.phase==='execution'?'home/execution':'home');else if(a==='new')startDraft();else if(a==='open'){tab='deliverables';go('project/'+b.dataset.id);}else if(a==='sample')sample();else if(a==='wizard-back'){collectDraft();saveDraft();step--;render();window.scrollTo({top:0});}
+ if(a==='home'){
+  if(quotePage()&&project()){quoteFilter=project().phase==='execution'||!activeInquiry(project())?'archive':inQuotes(project())?'current':'new';search='';go('home/quotes');}
+  else go(project()?.phase==='execution'?'home/execution':'home');
+ }else if(a==='new')startDraft();else if(a==='open'){tab='deliverables';go('project/'+b.dataset.id);}else if(a==='sample')sample();else if(a==='wizard-back'){collectDraft();saveDraft();step--;render();window.scrollTo({top:0});}
  else if(a==='reset-draft'){if(confirm(c().confirmClear)){draft=emptyDraft();step=0;ai.result=null;ai.error='';ai.lastMetrics=null;saveDraft();render();}}
  else if(a==='add-video'||a==='add-task'){collectDraft();if(a==='add-video')draft.deliverables.push({id:uid(),category:b.dataset.category||'film',title:'',seconds:'',aspect:'',platform:''});else draft.tasks.push({id:uid(),title:'',due:'',priority:2});saveDraft();const y=window.scrollY;render();window.scrollTo({top:y});}
  else if(a==='remove-video'||a==='remove-task'){collectDraft();const key=a==='remove-video'?'deliverables':'tasks';const row=draft[key][Number(b.dataset.index)];if(!row.title||confirm(c().confirmRemove)){draft[key].splice(Number(b.dataset.index),1);saveDraft();const y=window.scrollY;render();window.scrollTo({top:y});}}
@@ -215,12 +254,13 @@ async function generateAI(){
 }
 checkAIStatus();
 
-function handleBusinessForm(form,f){
+function handleBusinessForm(form,f,action='save'){
  const b=bc(),pid=project()?.id;if(!pid)return;
  try{
   data=changeStore(localStorage,s=>{
    const p=s.projects.find(p=>p.id===pid);if(!p)throw Error('MISSING');
    if(p.phase!=='business')throw Error('alreadyStarted');
+   if(renderedQuotes.has(form)&&renderedQuotes.get(form)!==quoteState(p))throw Error('concurrent');
    if(form.id==='biz-requirements'){
     const err=validateDraft(f);if(err)throw Error(err);
     const before=requirementSnapshot(p);
@@ -231,15 +271,26 @@ function handleBusinessForm(form,f){
    }else if(form.id==='biz-confirm-requirements')confirmRequirements(p,f);
    else if(form.id==='biz-followup')changeBusinessStatus(p,f);
    else if(form.id==='biz-quote'){
-    const pricing=priceInput(form,project());
-    if(pricing&&requirementSnapshot(p)!==requirementSnapshot(project()))throw Error('quoteStale');
-    addQuote(p,{...f,...(pricing?{currency:p.finance.currency,pricing}:{})});
+    if(action==='discard')p.business.draft=null;
+    else{
+     if(!activeInquiry(p))throw Error('inactive');
+     const production=readProduction(form),pricing=priceInput(form,p);
+     if(action==='draft'){
+      p.business.draft=sanitizeDraft({...f,production,currency:p.finance.currency,revision:p.business.revision,at:new Date().toISOString()});
+     }else{
+      if(p.business.draft&&(!production||p.business.draft.revision!==p.business.revision))throw Error('draftPending');
+      addQuote(p,{...f,pricing,production,currency:production||pricing?p.finance.currency:f.currency});
+     }
+    }
    }
    else if(form.id==='biz-accept-quote')acceptQuote(p,f,today());
    else if(form.id==='biz-start')startProduction(p,f,today());
    p.updatedAt=new Date().toISOString();
   });
   bizDirty=false;dirtyBusinessForms.clear();
-  if(form.id==='biz-start'){tab='tasks';go('project/'+pid);notify(b.startSaved);}else{render();notify(b.saved);}
- }catch(e){form.querySelector('.error').textContent=e.message==='priceError'?assetCopy(lang).priceError:b.errors[e.message]||c()[e.message]||b.saveFailed;form.querySelector('.error').scrollIntoView({block:'center'});}
+  if(form.id==='biz-start'){tab='tasks';go('project/'+pid);notify(b.startSaved);}else{render();notify(action==='draft'?productionText(lang).saved:b.saved);
+   if(form.id==='biz-quote'&&action==='save')app.querySelector('.quote-record')?.scrollIntoView({block:'start'});
+  }
+ }catch(e){const t=productionText(lang),quoteErrors={sheetError:t.error,draftPending:t.hold,concurrent:t.stale};
+ form.querySelector('.error').textContent=quoteErrors[e.message]||(e.message==='priceError'?assetCopy(lang).priceError:b.errors[e.message]||c()[e.message]||b.saveFailed);form.querySelector('.error').scrollIntoView({block:'center'});}
 }
