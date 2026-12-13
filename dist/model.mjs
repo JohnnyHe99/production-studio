@@ -1,3 +1,4 @@
+import {normalizeReport} from './report.mjs';
 import {MAX_BRIEF} from './brief-limits.mjs';
 import {normalizeBusiness} from './business.mjs';
 export const STORE_KEY='production-studio:data:v1';
@@ -61,5 +62,5 @@ export function rankedTasks(projects){return projects.filter(p=>p.phase!=='busin
 
 function normalizeAIRun(run){
  if(!run||typeof run!=='object')return null;
- return {model:text(run.model,80),responseId:text(run.responseId,160),generatedAt:text(run.generatedAt,50),acceptedAt:text(run.acceptedAt,50),toolChecks:Math.min(3,Math.max(0,Number(run.toolChecks)||0)),usage:{inputTokens:Math.max(0,Number(run.usage?.inputTokens)||0),outputTokens:Math.max(0,Number(run.usage?.outputTokens)||0)},trace:array(run.trace,3).map(x=>({step:'validate_production_plan',valid:x.valid===true,issueCount:Math.min(25,Math.max(0,Number(x.issueCount)||0))}))};
+ return {model:text(run.model,80),effort:text(run.effort,12),report:normalizeReport(run.report),responseId:text(run.responseId,160),generatedAt:text(run.generatedAt,50),acceptedAt:text(run.acceptedAt,50),toolChecks:Math.min(3,Math.max(0,Number(run.toolChecks)||0)),usage:{inputTokens:Math.max(0,Number(run.usage?.inputTokens)||0),outputTokens:Math.max(0,Number(run.usage?.outputTokens)||0)},trace:array(run.trace,3).map(x=>({step:'validate_production_plan',valid:x.valid===true,issueCount:Math.min(25,Math.max(0,Number(x.issueCount)||0))}))};
 }

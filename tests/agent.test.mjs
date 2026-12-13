@@ -4,7 +4,7 @@ import {runAgent,validatePlan,parseInput,handleAPI} from '../worker/agent.mjs';
 import {mergePlan} from '../dist/agent-ui.mjs';
 import {emptyDraft,fromDraft} from '../dist/model.mjs';
 const input=parseInput({brief:'制作30秒主片一条，9:16。拍摄日期待确认。',language:'zh'});
-const plan=()=>({summary:'主片拍摄计划',otherDeliverables:[],deliverables:[{title:'主片',scope:'requested',seconds:30,aspect:'9:16',platform:null,evidence:'制作30秒主片一条，9:16。'}],tasks:[{title:'确认拍摄日期',due:null,priority:1,reason:'原文说拍摄日期待确认'}],questions:['拍摄地点在哪里？']});
+const plan=()=>({summary:'主片拍摄计划',otherDeliverables:[],deliverables:[{title:'主片',scope:'requested',seconds:30,aspect:'9:16',platform:null,evidence:'制作30秒主片一条，9:16。'}],tasks:[{title:'确认拍摄日期',due:null,priority:1,reason:'原文说拍摄日期待确认'}],risks:[],questions:[{gap:'拍摄地点',effect:'cost',question:'拍摄地点在哪里？'}]});
 const call=p=>({status:'completed',id:'fixture-call',output:[{type:'function_call',name:'validate_production_plan',call_id:'call_fixture',arguments:JSON.stringify(p)}],usage:{input_tokens:100,output_tokens:200}});
 const final=p=>({status:'completed',id:'fixture-final',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(p)}]}],usage:{input_tokens:200,output_tokens:300}});
 function mockAPI(sequence){const bodies=[];return {bodies,fetchImpl:async(url,options)=>{assert.equal(url,'https://api.openai.com/v1/responses');bodies.push(JSON.parse(options.body));assert.ok(sequence.length,'no excess API retries');return Response.json(sequence.shift());}};}
@@ -26,7 +26,7 @@ test('grounding catches invented duration, aspect, evidence, date and duplicate 
  const wrong=plan();wrong.deliverables[0].seconds=60;wrong.deliverables[0].aspect='16:9';wrong.tasks[0].due='2026-02-30';
  const checked=validatePlan(wrong,input);assert.equal(checked.valid,false);assert.equal(checked.issues.length,3);
  wrong.deliverables[0].evidence='invented';wrong.deliverables.push({...wrong.deliverables[0]});assert.ok(validatePlan(wrong,input).issues.some(x=>x.includes('unique')));
- const empty={summary:'需要补充需求',otherDeliverables:[],deliverables:[],tasks:[],questions:['需要几条视频？']};assert.equal(validatePlan(empty,input).valid,true);
+ const empty={summary:'需要补充需求',otherDeliverables:[],deliverables:[],tasks:[],risks:[],questions:[{gap:'视频数量',effect:'scope',question:'需要几条视频？'}]};assert.equal(validatePlan(empty,input).valid,true);
 });
 test('schema rejects extra financial fields and wrong types',()=>{
  const p=plan();p.contract=30000;assert.equal(validatePlan(p,input).valid,false);delete p.contract;p.tasks[0].priority='1';assert.equal(validatePlan(p,input).valid,false);
@@ -52,7 +52,7 @@ test('input bounds and dates are validated before upstream calls',async()=>{
 });
 test('adopting AI merges rather than replacing manual entries and preserves budget and approvals',()=>{
  const d=emptyDraft();d.name='测试';d.brief=input.brief;d.clientCap='20000';d.deliverables=[{id:'manual',title:'主片',seconds:45,aspect:'16:9',platform:'客户指定'}];d.tasks=[];d.unresolved='客户自己的问题';
- const original=structuredClone(d);const result={plan:plan(),run:{model:'test-fixture',toolChecks:1,usage:{inputTokens:1,outputTokens:2}}};
+ const original=structuredClone(d);const result={plan:{...plan(),questions:['拍摄地点在哪里？']},run:{model:'test-fixture',toolChecks:1,usage:{inputTokens:1,outputTokens:2}}};
  const merged=mergePlan(d,result,()=>crypto.randomUUID());assert.deepEqual(d,original);assert.equal(merged.deliverables.length,1);assert.equal(merged.deliverables[0].seconds,45);assert.equal(merged.clientCap,'20000');assert.match(merged.unresolved,/客户自己的问题/);
  const persisted=fromDraft(merged);assert.equal(persisted.finance.contract,null);assert.equal(persisted.deliverables[0].accepted,false);assert.equal(persisted.tasks[0].origin,'ai');assert.equal(persisted.aiRun.model,'test-fixture');
  const again=mergePlan(merged,result,()=>crypto.randomUUID());assert.equal(again.tasks.length,1);
@@ -100,9 +100,10 @@ test('reference-only observations cannot establish a video, photo, date or numbe
  p.tasks[0].due='2027-01-03';
  p.otherDeliverables.push({title:'额外材料',scope:'requested',evidence:'拍摄日期待确认。'});
  assert.ok(validatePlan(p,fixture).issues.length>=4);
- const blank={...plan(),deliverables:[],tasks:[]};
+ const blank={...plan(),deliverables:[],tasks:[],questions:[{gap:'交付内容',effect:'scope',question:'需要交付哪些内容？'}]};
  const result=await runAgent(fixture,env,mockAPI([call(blank),final(blank)]));
- assert.deepEqual(result.plan.questions,blank.questions);
+ assert.deepEqual(result.plan.questions,blank.questions.map(x=>x.question));
+ assert.equal(result.run.report.status,'hold');
  assert.ok(validatePlan(plan(),{...input,brief:'[OCR] PDF 3\n'+input.brief}).valid);
 });
 test('vision passes only bounded inline JPEGs to the model in order and rejects partial results',async()=>{
@@ -152,4 +153,69 @@ test('public video metadata and sampled preview frames are distinct, restricted 
  assert.deepEqual([result.frames.at(-1).x,result.frames.at(-1).y,result.frames.at(-1).time],[4,3,152]);
  assert.deepEqual((await read(mock({code:0,data},{code:403}))).frames,[]);
  assert.equal((await read(mock({code:403}))).reason,'unavailable');
+});
+
+test('deep analysis uses Astra Max across tool turns and does not leak client mode or accept arbitrary models',async()=>{
+ const api=mockAPI([call(plan()),final(plan())]);
+ const response=await handleAPI(req({...input,mode:'deep',model:'unsupported'}),env,api);
+ assert.equal(response.status,200);
+ const result=await response.json();
+ assert.equal(result.run.model,'gpt-6.3-astra');
+ assert.equal(result.run.effort,'max');
+ assert.equal(api.bodies.length,2);
+ assert.ok(api.bodies.every(b=>b.model==='gpt-6.3-astra'&&b.reasoning.effort==='max'&&!b.store&&b.max_output_tokens===14000));
+ assert.equal(JSON.parse(api.bodies[0].input[1].content).mode,undefined);
+ assert.throws(()=>parseInput({...input,mode:'ultra'}),/INVALID_INPUT/);
+ const standard=mockAPI([call(plan()),final(plan())]);
+ await runAgent(input,env,standard);
+ assert.ok(standard.bodies.every(b=>b.model==='gpt-6.1-terra'&&b.reasoning.effort==='low'));
+});
+const assess=async (p,brief=input.brief,language='zh')=>runAgent(parseInput({brief,language}),env,mockAPI([call(p),final(p)]));
+test('quotation status respects definite scope, uncertain versions, specification gaps and conflicts',async()=>{
+ const p=plan();
+ p.questions=[];
+ assert.equal((await assess(p)).run.report.status,'estimate');
+ p.deliverables[0].platform='小红书';
+ const brief=input.brief+'小红书。';
+ const ready=await assess(p,brief);
+ assert.equal(ready.run.report.status,'draft');
+ assert.equal(ready.run.report.risks.length,0);
+ assert.equal((await assess(p,'交付视频：2\n'+brief)).run.report.status,'hold');
+ p.otherDeliverables=[{title:'预告海报',scope:'tentative',evidence:'海报暂定'}];
+ const estimate=await assess(p,brief+'海报暂定');
+ assert.equal(estimate.run.report.other,0);
+ assert.equal(estimate.run.report.status,'estimate');
+ assert.match(estimate.plan.questions[0],/是否也要纳入报价/);
+ p.deliverables=[];
+ assert.equal((await assess(p,brief+'海报暂定','ko')).run.report.status,'hold');
+});
+test('prioritize blockers and persist a bounded snapshot without confirming quote or production',async()=>{
+ const p=plan();
+ p.questions.push({gap:'客户分工',effect:'scope',question:'谁负责拍摄？'});
+ p.risks.push({effect:'cost',issue:'档期冲突',impact:'可能产生改期费用',action:'确认拍摄日期',evidence:'拍摄日期待确认'});
+ const result=await assess(p);
+ assert.equal(result.run.report.status,'hold');
+ assert.equal(result.run.report.gaps[0].gap,'客户分工');
+ assert.equal(result.plan.questions[0],'谁负责拍摄？');
+ const d=mergePlan({...emptyDraft(),name:'Mock',brief:input.brief},result,()=>crypto.randomUUID());
+ assert.equal(d.unresolved,'谁负责拍摄？\n拍摄地点在哪里？');
+ const project=fromDraft(d);
+ assert.deepEqual(project.aiRun.report,result.run.report);
+ assert.equal(project.business.confirmedRevision,0);
+ assert.equal(project.business.quotes.length,0);
+ assert.equal(project.phase,'business');
+ p.risks[0].evidence='不存在的证据';
+ assert.equal(validatePlan(p,input).valid,false);
+ p.risks[0].evidence='';p.risks[0].action=' ';
+ assert.equal(validatePlan(p,input).valid,false);
+});
+test('a cost exposure alone precludes a firm draft, a scope risk takes precedence',async()=>{
+ const p=plan();p.deliverables[0].platform='TV';p.questions=[];
+ const r={effect:'cost',issue:'档期未定',impact:'影响价格',action:'核实档期',evidence:'拍摄日期待确认'};
+ p.risks=[r];
+ assert.equal((await assess(p,input.brief+' TV')).run.report.status,'estimate');
+ p.risks.push({...r,issue:'执行范围未定',effect:'scope',evidence:''});
+ const result=await assess(p,input.brief+' TV');
+ assert.equal(result.run.report.status,'hold');
+ assert.equal(result.run.report.risks[0].effect,'scope');
 });
