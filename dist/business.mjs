@@ -1,3 +1,5 @@
+import {assetFields} from './assets.mjs';
+import {calculateQuote,restorePricing} from './pricing.mjs';
 // Commercial facts remain separate from production until an explicit start.
 export const BUSINESS_STATES=['new','clarifying','quoting','negotiating','accepted','paused','lost'];
 export const REQUIREMENT_KEYS=['objective','audience','subjects','formats','channels','scope','success'];
@@ -10,12 +12,12 @@ const id=()=>globalThis.crypto.randomUUID();
 const approval=x=>x&&str(x.by,160)&&date(x.date)&&str(x.evidence)?{by:str(x.by,160),date:date(x.date),evidence:str(x.evidence)}:null;
 export function normalizeBusiness(b={}){
  b=b&&typeof b==='object'?b:{};
- return {status:BUSINESS_STATES.includes(b.status)?b.status:'new',reason:['price','schedule','cancelled','scope','other'].includes(b.reason)?b.reason:'',reasonNote:str(b.reasonNote),nextAction:str(b.nextAction,300),nextDate:date(b.nextDate),revision:Math.max(1,Number.isInteger(b.revision)?b.revision:1),confirmedRevision:Number.isInteger(b.confirmedRevision)?b.confirmedRevision:0,confirmation:approval(b.confirmation),requirements:Object.fromEntries(REQUIREMENT_KEYS.map(k=>[k,str(b.requirements?.[k])])),quotes:list(b.quotes).slice(0,100).map((q,i)=>({id:str(q.id,100)||id(),number:i+1,revision:Number(q.revision)||1,createdAt:str(q.createdAt,50),kind:q.kind==='formal'?'formal':'estimate',currency:q.currency==='KRW'?'KRW':'CNY',amount:amount(q.amount),cost:amount(q.cost),tax:str(q.tax,200),breakdown:str(q.breakdown),scope:str(q.scope),exclusions:str(q.exclusions),terms:str(q.terms),validUntil:date(q.validUntil),snapshot:str(q.snapshot,200000),accepted:approval(q.accepted)})),started:b.started&&str(b.started.quoteId,100)?{quoteId:str(b.started.quoteId,100),at:str(b.started.at,50),by:str(b.started.by,160),evidence:str(b.started.evidence),paymentNote:str(b.started.paymentNote)}:null,history:list(b.history).slice(-300).map(h=>({at:str(h.at,50),type:str(h.type,50),status:BUSINESS_STATES.includes(h.status)?h.status:'',reason:str(h.reason,50),note:str(h.note),revision:Number(h.revision)||0,quoteNumber:Number(h.quoteNumber)||0}))};
+ return {status:BUSINESS_STATES.includes(b.status)?b.status:'new',reason:['price','schedule','cancelled','scope','other'].includes(b.reason)?b.reason:'',reasonNote:str(b.reasonNote),nextAction:str(b.nextAction,300),nextDate:date(b.nextDate),revision:Math.max(1,Number.isInteger(b.revision)?b.revision:1),confirmedRevision:Number.isInteger(b.confirmedRevision)?b.confirmedRevision:0,confirmation:approval(b.confirmation),requirements:Object.fromEntries(REQUIREMENT_KEYS.map(k=>[k,str(b.requirements?.[k])])),quotes:list(b.quotes).slice(0,100).map((q,i)=>({id:str(q.id,100)||id(),number:i+1,revision:Number(q.revision)||1,createdAt:str(q.createdAt,50),kind:q.kind==='formal'?'formal':'estimate',currency:q.currency==='KRW'?'KRW':'CNY',amount:amount(q.amount),cost:amount(q.cost),tax:str(q.tax,200),breakdown:str(q.breakdown),pricing:restorePricing(q),scope:str(q.scope),exclusions:str(q.exclusions),terms:str(q.terms),validUntil:date(q.validUntil),snapshot:str(q.snapshot,200000),accepted:approval(q.accepted)})),started:b.started&&str(b.started.quoteId,100)?{quoteId:str(b.started.quoteId,100),at:str(b.started.at,50),by:str(b.started.by,160),evidence:str(b.started.evidence),paymentNote:str(b.started.paymentNote)}:null,history:list(b.history).slice(-300).map(h=>({at:str(h.at,50),type:str(h.type,50),status:BUSINESS_STATES.includes(h.status)?h.status:'',reason:str(h.reason,50),note:str(h.note),revision:Number(h.revision)||0,quoteNumber:Number(h.quoteNumber)||0}))};
 }
 export function latestQuote(p){return p.business.quotes.at(-1)||null;}
 export function activeInquiry(p){return p.phase==='business'&&!['paused','lost'].includes(p.business.status);}
 export function recordBusiness(p,type,extra={}){p.business.history.push({at:now(),type,...extra});}
-export function requirementSnapshot(p){return JSON.stringify({currency:p.finance.currency,brief:p.brief,...(p.otherDeliverables?{otherDeliverables:p.otherDeliverables}:{}),client:p.client,reviewDate:p.reviewDate,deliveryDate:p.deliveryDate,referenceText:p.referenceText,unresolved:p.unresolved,requirements:p.business.requirements,deliverables:p.deliverables.map(v=>({title:v.title,seconds:v.seconds===''||v.seconds==null?null:Number(v.seconds),aspect:v.aspect,platform:v.platform}))});}
+export function requirementSnapshot(p){return JSON.stringify({currency:p.finance.currency,brief:p.brief,...(p.otherDeliverables?{otherDeliverables:p.otherDeliverables}:{}),client:p.client,reviewDate:p.reviewDate,deliveryDate:p.deliveryDate,referenceText:p.referenceText,unresolved:p.unresolved,requirements:p.business.requirements,deliverables:p.deliverables.map(v=>({title:v.title,seconds:v.seconds===''||v.seconds==null?null:Number(v.seconds),aspect:v.aspect,platform:v.platform,...(assetFields(v).category==='film'?{}:assetFields(v))}))});}
 export function invalidateRequirements(p,before){if(p.phase!=='business'||before===requirementSnapshot(p))return;p.business.revision++;p.business.confirmedRevision=0;p.business.confirmation=null;if(p.business.status==='accepted')p.business.status='negotiating';recordBusiness(p,'requirementsChanged',{revision:p.business.revision});}
 export function confirmRequirements(p,input){
  if(p.phase!=='business'||!activeInquiry(p))throw Error('inactive');
@@ -32,11 +34,13 @@ export function changeBusinessStatus(p,input){
 }
 export function addQuote(p,input){
  if(!activeInquiry(p))throw Error('inactive');if(p.business.quotes.length>=100)throw Error('quoteLimit');
- if(amount(input.amount)===null||!date(input.validUntil)||!str(input.tax)||!str(input.scope)||!str(input.breakdown)||!str(input.terms)||(!['CNY','KRW'].includes(input.currency)))throw Error('quoteMissing');
+ const pricing=input.pricing?calculateQuote(p.deliverables,input.pricing.lines,input.currency,input.pricing.shared):null;
+ if(pricing)input={...input,amount:pricing.amount};
+ if(amount(input.amount)===null||!date(input.validUntil)||!str(input.tax)||!str(input.scope)||(!pricing&&!str(input.breakdown))||!str(input.terms)||(!['CNY','KRW'].includes(input.currency)))throw Error('quoteMissing');
  if(input.cost!==''&&input.cost!=null&&amount(input.cost)===null)throw Error('quoteMissing');
  if(input.currency!==p.finance.currency)throw Error('currencyMismatch');
  if(input.kind==='formal'&&p.business.confirmedRevision!==p.business.revision)throw Error('requirementsFirst');
- const q={...input,id:id(),number:p.business.quotes.length+1,revision:p.business.revision,createdAt:now(),amount:amount(input.amount),cost:amount(input.cost),snapshot:requirementSnapshot(p),accepted:null};
+ const q={...input,pricing,id:id(),number:p.business.quotes.length+1,revision:p.business.revision,createdAt:now(),amount:amount(input.amount),cost:amount(input.cost),snapshot:requirementSnapshot(p),accepted:null};
  p.business.quotes.push(q);p.business.status='negotiating';recordBusiness(p,'quoteCreated',{quoteNumber:q.number,revision:q.revision});return q;
 }
 export function quoteCurrent(p,q=latestQuote(p)){return !!q&&q.revision===p.business.revision&&q.snapshot===requirementSnapshot(p);}
@@ -59,7 +63,17 @@ export function startProduction(p,input,day){
  // Recheck persisted current data; never trust a previously rendered button.
  const issues=startIssues(p,day);if(issues.length)throw Error(issues[0]);
  if(!input.scopeOK||!input.paymentOK||!input.startOK||!str(input.by,160)||!str(input.evidence)||!str(input.paymentNote))throw Error('startChecks');
- const q=latestQuote(p);p.phase='execution';p.stage='planning';p.business.started={quoteId:q.id,at:now(),by:str(input.by,160),evidence:str(input.evidence),paymentNote:str(input.paymentNote)};
+ const q=latestQuote(p);
+ // The original range stays in the proposal snapshot. Only an approved start
+ // promotes the chosen quantity to the production checklist.
+ if(q.pricing){
+  const {lines}=q.pricing;
+  if(lines.length!==p.deliverables.length||lines.some((line,i)=>line.id!==p.deliverables[i].id))throw Error('quoteStale');
+  p.deliverables.forEach((v,i)=>{
+   if(v.quantityMax||!v.quantity)Object.assign(v,{quantity:lines[i].count,quantityMax:null});
+  });
+ }
+ p.phase='execution';p.stage='planning';p.business.started={quoteId:q.id,at:now(),by:str(input.by,160),evidence:str(input.evidence),paymentNote:str(input.paymentNote)};
  p.finance.currency=q.currency;p.finance.contract=q.amount;p.finance.cost=q.cost;
  // Receipts/payments are not inferred from an accepted quote or a deposit agreement.
  recordBusiness(p,'started',{quoteNumber:q.number,note:p.business.started.by});

@@ -182,3 +182,41 @@ html[lang=ko] .report-body{word-break:keep-all}
  .report-mode select{font-size:.92rem}
  .report-heading{margin-bottom:12px}
 }
+
+/* Analysis receipt, deliverables and itemized quotes */
+.ai-metrics,.asset-strip,.asset-heading,.price-row,.price-history{font-variant-numeric:tabular-nums}
+.ai-metrics{display:flex;flex-wrap:wrap;gap:8px 30px;border-block:1px solid var(--line);padding:16px 0;margin:12px 0 20px}
+.ai-metrics div{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.ai-metrics span,.ai-metrics small,.asset-pages,.price-sum small{color:#bcbcbc;font-size:.875rem}
+.ai-metrics small{width:100%}
+.ai-metrics strong{font-size:1.075rem}
+.asset-strip{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.asset-strip span{border:1px solid #414141;border-radius:8px;padding:6px 12px;font-size:.9rem;color:#ccc}
+.asset-strip b{color:var(--ink);margin-left:6px}
+.asset-heading{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);margin:24px 0 12px;padding-top:16px}
+.asset-heading h3,.asset-group .asset-heading h3,.price-sheet h3{margin:0;font-size:1.05rem}
+.asset-heading output,.price-sum output{font-weight:600}
+.asset-name,.asset-specs{display:grid;gap:14px;grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+.asset-specs{grid-template-columns:repeat(3,minmax(0,1fr))}
+.asset-specs:has(.asset-time[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+.asset-edit [hidden],.price-sheet[hidden]{display:none!important}
+.asset-edit,.price-sheet,.price-row>*{min-width:0}
+.asset-edit .field,.price-sheet .field{margin-bottom:12px}
+.asset-group .field-row{margin:0 0 12px}
+.price-row{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(90px,.68fr) minmax(100px,.83fr) minmax(94px,.72fr);gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid #303030;overflow-wrap:anywhere}
+.price-row p,.price-row .field{margin:0}
+.price-row input{padding:10px;font-variant-numeric:tabular-nums}
+.price-row input[readonly],#biz-quote input[readonly]{border-color:#333;background:#202020;color:#ddd}
+.price-sum{display:grid;gap:8px;text-align:right}
+.price-total{font-size:1.18rem;background:#262626;padding:14px;border-radius:10px;border:0;margin:14px 0 22px}
+.price-category{margin-bottom:18px}
+.price-history{border-bottom:1px solid var(--line);padding-bottom:18px}
+.price-history .summary-line{flex-wrap:wrap;gap:8px}
+@media(max-width:780px){
+ .asset-name,.asset-specs,.asset-specs:has(.asset-time[hidden]){grid-template-columns:1fr;gap:0}
+ .price-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+ .price-row>div{grid-column:1/-1}
+ .price-sum{display:flex;justify-content:space-between;align-items:center}
+ .ai-metrics{display:grid;gap:6px}
+ .ai-metrics div{justify-content:space-between}
+}

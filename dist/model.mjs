@@ -1,3 +1,5 @@
+import {assetFields,validAsset} from './assets.mjs';
+import {normalizeMetrics} from './report.mjs';
 import {normalizeReport} from './report.mjs';
 import {MAX_BRIEF} from './brief-limits.mjs';
 import {normalizeBusiness} from './business.mjs';
@@ -15,16 +17,17 @@ export function emptyDraft(){return {id:uid(),name:'',client:'',brief:'',referen
 export function normalizeProject(p){
  if(!p||typeof p!=='object'||!text(p.id,100)||!text(p.name,160)||!text(p.brief))throw new Error('INVALID_PROJECT');
  const f=p.finance||{};
+ if(array(p.deliverables).some(v=>!validAsset(v)))throw Error('INVALID_BACKUP');
  return {phase:p.phase==='business'?'business':'execution',legacy:p.phase==null||p.legacy===true,business:normalizeBusiness(p.business),id:text(p.id,100),name:text(p.name,160),client:text(p.client,160),brief:text(p.brief,MAX_BRIEF),otherDeliverables:text(p.otherDeliverables,4000),stage:STAGES.includes(p.stage)?p.stage:'requirements',
   referenceText:text(p.referenceText,4000),reviewDate:validDate(p.reviewDate)?p.reviewDate:'',deliveryDate:validDate(p.deliveryDate)?p.deliveryDate:'',unresolved:text(p.unresolved,10000),
   aiRun:normalizeAIRun(p.aiRun),createdAt:text(p.createdAt,50)||new Date().toISOString(),updatedAt:text(p.updatedAt,50)||new Date().toISOString(),
   finance:{currency:['CNY','KRW'].includes(f.currency)?f.currency:'CNY',clientCap:money(f.clientCap),contract:money(f.contract),cost:money(f.cost),received:money(f.received),paid:money(f.paid)},
-  deliverables:array(p.deliverables).map(d=>({id:text(d.id,100)||uid(),title:text(d.title,160),seconds:money(d.seconds),aspect:text(d.aspect,40),platform:text(d.platform,80),version:text(d.version,80),status:['planning','editing','review','delivery'].includes(d.status)?d.status:'planning',accepted:d.accepted===true,needsReacceptance:d.accepted!==true&&d.needsReacceptance===true,origin:d.origin==='ai'?'ai':'manual',evidence:text(d.evidence,500)})).filter(d=>d.title),
+  deliverables:array(p.deliverables).map(d=>({...assetFields(d),id:text(d.id,100)||uid(),title:text(d.title,160),seconds:['film','shot'].includes(assetFields(d).category)?money(d.seconds):null,aspect:text(d.aspect,40),platform:text(d.platform,80),version:text(d.version,80),status:['planning','editing','review','delivery'].includes(d.status)?d.status:'planning',accepted:d.accepted===true,needsReacceptance:d.accepted!==true&&d.needsReacceptance===true,origin:d.origin==='ai'?'ai':'manual',evidence:text(d.evidence,500)})).filter(d=>d.title),
   tasks:array(p.tasks).map(t=>({id:text(t.id,100)||uid(),title:text(t.title,200),due:validDate(t.due)?t.due:'',priority:[1,2,3].includes(Number(t.priority))?Number(t.priority):2,done:t.done===true,origin:t.origin==='ai'?'ai':'manual',reason:text(t.reason,300)})).filter(t=>t.title)};
 }
 // A previous approval cannot carry over to a revised version or a return to editing.
 export function requiresReacceptance(previous,next){
- return previous?.accepted===true&&(text(previous.version,80)!==text(next.version,80)||(previous.status!==next.status&&next.status==='editing'));
+ return previous?.accepted===true&&(JSON.stringify(assetFields(previous))!==JSON.stringify(assetFields({...previous,...next}))||text(previous.version,80)!==text(next.version,80)||(previous.status!==next.status&&next.status==='editing'));
 }
 export function reviseDeliverable(previous,changes){
  const next={...previous,...changes};
@@ -35,6 +38,7 @@ export function reviseDeliverable(previous,changes){
 }
 export function fromDraft(d){return normalizeProject({...d,phase:'business',business:{status:'new'},stage:'requirements',finance:{currency:d.currency,clientCap:d.clientCap},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});}
 export function validateDraft(d){
+ if(d.deliverables?.some(v=>v.title?.trim()&&!validAsset(v)))return 'invalidQuantity';
  if(!text(d.name,160)||!text(d.brief))return 'required';
  if(d.reviewDate&&d.deliveryDate&&d.reviewDate>d.deliveryDate)return 'dateOrder';
  if(d.clientCap!==''&&d.clientCap!=null&&money(d.clientCap)===null)return 'badMoney';
@@ -62,5 +66,5 @@ export function rankedTasks(projects){return projects.filter(p=>p.phase!=='busin
 
 function normalizeAIRun(run){
  if(!run||typeof run!=='object')return null;
- return {model:text(run.model,80),effort:text(run.effort,12),report:normalizeReport(run.report),responseId:text(run.responseId,160),generatedAt:text(run.generatedAt,50),acceptedAt:text(run.acceptedAt,50),toolChecks:Math.min(3,Math.max(0,Number(run.toolChecks)||0)),usage:{inputTokens:Math.max(0,Number(run.usage?.inputTokens)||0),outputTokens:Math.max(0,Number(run.usage?.outputTokens)||0)},trace:array(run.trace,3).map(x=>({step:'validate_production_plan',valid:x.valid===true,issueCount:Math.min(25,Math.max(0,Number(x.issueCount)||0))}))};
+ return {metrics:normalizeMetrics(run.metrics),model:text(run.model,80),effort:text(run.effort,12),report:normalizeReport(run.report),responseId:text(run.responseId,160),generatedAt:text(run.generatedAt,50),acceptedAt:text(run.acceptedAt,50),toolChecks:Math.min(3,Math.max(0,Number(run.toolChecks)||0)),usage:{inputTokens:Math.max(0,Number(run.usage?.inputTokens)||0),outputTokens:Math.max(0,Number(run.usage?.outputTokens)||0)},trace:array(run.trace,3).map(x=>({step:'validate_production_plan',valid:x.valid===true,issueCount:Math.min(25,Math.max(0,Number(x.issueCount)||0))}))};
 }

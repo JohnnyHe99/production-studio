@@ -25,3 +25,41 @@ test('non-video scope changes require a new confirmation and preserve prior quot
  assert.equal(quoteCurrent(p),false);
  assert.equal(p.business.quotes[0].snapshot,before);
 });
+
+import {calculateQuote} from '../dist/pricing.mjs';
+import {reviseDeliverable} from '../dist/model.mjs';
+const rows=[{id:'f',title:'Film'},{id:'s',title:'Footage',category:'shot',quantity:4,quantityMax:6},{id:'p',title:'Portraits',category:'still',quantity:7},{id:'c',title:'Posts',category:'carousel',quantity:7}];
+const rates=rows.map(({id},i)=>({id,count:[1,5,7,7][i],unitPrice:[1000,100,50,25][i]}));
+test('category quotes round-trip in backup and drive contract only after human approval',()=>{
+ const p=fromDraft({...emptyDraft(),name:'test',brief:'test',deliverables:rows});
+ Object.assign(p.business.requirements,{objective:'test',channels:'test',scope:'test'});confirmRequirements(p,evidence);
+ const q=addQuote(p,{kind:'formal',currency:'CNY',amount:1,pricing:{lines:rates,shared:25},scope:'test',tax:'included',terms:'test',validUntil:'2099-01-02'});
+ assert.equal(q.amount,2050);assert.deepEqual(q.pricing.totals,{film:1000,shot:500,still:350,carousel:175});
+ acceptQuote(p,evidence,day);assert.equal(p.finance.contract,null);
+ const [copy]=normalizeStore({version:1,projects:[p]}).projects;
+ assert.deepEqual(copy.business.quotes[0].pricing,q.pricing);
+ assert.equal(copy.deliverables[1].quantityMax,6);
+ startProduction(copy,checks,day);
+ assert.equal(copy.deliverables[1].quantity,5);
+ assert.equal(copy.deliverables[1].quantityMax,null);
+ assert.equal(JSON.parse(copy.business.quotes[0].snapshot).deliverables[1].quantityMax,6);
+ assert.equal(copy.finance.contract,2050);assert.equal(copy.finance.received,null);
+ const before=requirementSnapshot(p);p.deliverables[1].quantityMax=5;invalidateRequirements(p,before);
+ assert.equal(quoteCurrent(p),false);assert.throws(()=>startProduction(p,checks,day));
+ q.pricing.lines[2].unitPrice=1;assert.throws(()=>normalizeStore({version:1,projects:[p]}),/INVALID_BACKUP/);
+});
+test('no blank rate, fractional won, wrong fixed count, range overflow or duplicate lines',()=>{
+ const quote=(i,v,c='CNY')=>calculateQuote(rows,rates.map((line,k)=>i===k?{...line,...v}:line),c);
+ for(const [i,v,c] of [[3,{unitPrice:''}],[1,{count:7}],[1,{count:3}],[0,{count:2}],[2,{unitPrice:0.5},'KRW'],[2,{id:'c'}],[2,{unitPrice:-1}]]){
+  assert.throws(()=>quote(i,v,c),/priceError/);
+ }
+ assert.equal(quote(2,{unitPrice:0.1}).totals.still,0.7);
+ assert.equal(quote(1,{count:6,unitPrice:0}).totals.shot,0);
+ assert.equal(reviseDeliverable({...rows[2],accepted:true},{quantity:4}).accepted,false);
+});
+test('legacy films and text notes remain compatible with existing snapshots',()=>{
+ const p=quoted(),q=p.business.quotes[0];const v=JSON.parse(q.snapshot).deliverables[0];
+ assert.ok(!('category' in v));delete p.deliverables[0].category;
+ const copy=normalizeStore({version:1,projects:[p]}).projects[0];
+ assert.ok(quoteCurrent(copy));assert.equal(copy.deliverables[0].category,'film');
+});

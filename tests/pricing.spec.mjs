@@ -1,0 +1,72 @@
+import {test,expect} from '@playwright/test';
+const storage='production-studio:data:v1';
+const mock={
+ plan:{summary:'Test',deliverables:[{title:'A',seconds:10,evidence:'A'}],
+ otherDeliverables:[{title:'B',category:'shot',quantity:4,quantityMax:6,evidence:'B'},{title:'C',category:'still',quantity:2,evidence:'C'},{title:'D',category:'carousel',quantity:1,evidence:'D'}],questions:[],tasks:[]},
+ run:{metrics:{elapsedMs:261010,estimatedUSD:0.34567,calls:1,recorded:1,partial:false},report:{status:'estimate',videos:1,other:3,tasks:0,risks:[],gaps:[]},toolChecks:1}
+};
+mock.run.report.assets=mock.plan.otherDeliverables;
+for(const lang of ['zh','ko'])test('four categories · quantity range and itemized quote '+lang,async({page})=>{
+ const ko=lang==='ko',errors=[];
+ page.on('pageerror',err=>errors.push(err.message));
+ if(ko)await page.setViewportSize({width:390,height:844});
+ await page.route('**/api/agent/plan',route=>route.fulfill({body:'\n'+JSON.stringify(mock),contentType:'application/json'}));
+ await page.goto('/#new');
+ if(ko)await page.locator('[data-language=ko]').click();
+ await page.locator('[name=name]').fill('QA');
+ await page.locator('[name=brief]').fill('A B C D');
+ await page.locator('[name=currency]').selectOption(ko?'KRW':'CNY');
+ await page.locator('#analysis-mode').selectOption('deep');
+ await page.locator('[data-action=ai-generate]').click();
+ await expect(page.locator('.ai-metrics')).toContainText('$0.34567 USD');
+ await expect(page.locator('.ai-metrics')).toContainText(ko?'261.0 초':'261.0 秒');
+ await expect(page.locator('.asset-strip span')).toHaveCount(4);
+ await expect(page.locator('.asset-strip')).toContainText(ko?'4–6 컷':'4–6 个');
+ await page.locator('[data-action=ai-apply]').click();
+ await expect(page.locator('#wizard .asset-group')).toHaveCount(4);
+ const group=page.locator('[data-asset-category=shot]');
+ await group.locator('[name^=video-quantityMax-]').fill('7');
+ await expect(group.locator('.asset-heading')).toContainText('4–7');
+ await group.locator('[name^=video-quantityMax-]').fill('6');
+ await page.locator('#wizard [type=submit]').click();
+ await page.locator('#wizard [type=submit]').click();
+ await page.waitForURL(/#project|#business/);
+ await page.locator('[data-business-tab=quote]').click();
+ const f=page.locator('#biz-quote');
+ await expect(f.locator('[name=pricingMode]')).toHaveValue('split');
+ await expect(f.locator('.price-category')).toHaveCount(4);
+ await expect(f.locator('[name=count-1]')).toHaveValue('');
+ await f.locator('[name=count-1]').fill('5');
+ for(const i of [0,1,2,3])await f.locator('[name=rate-'+i+']').fill(String([100,20,10,5][i]));
+ await f.locator('[name=shared]').fill('15');
+ await expect(f.locator('[name=amount]')).toHaveValue('240');
+ await f.locator('[name=count-1]').fill('7');
+ await expect(f.locator('[name=amount]')).toHaveValue('');
+ await f.locator('[name=count-1]').fill('6');
+ await expect(f.locator('[name=amount]')).toHaveValue('260');
+ await f.locator('[name=pricingMode]').selectOption('flat');
+ await expect(f.locator('[name=amount]')).toHaveValue('');
+ await f.locator('[name=pricingMode]').selectOption('split');
+ await expect(f.locator('[name=amount]')).toHaveValue('260');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await f.locator('[name=tax]').fill('test');
+ await f.locator('[name=terms]').fill('test');
+ await f.locator('[name=validUntil]').fill('2099-12-31');
+ await f.locator('[type=submit]').click();
+ await expect(page.locator('.price-history')).toContainText('260');
+ await page.reload();
+ await expect(page.locator('.price-history')).toContainText(ko?'캐러셀':'轮播图');
+ const p=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).projects[0],storage);
+ expect(p.aiRun.metrics.estimatedUSD).toBe(.34567);
+ expect(p.finance.contract).toBeNull();
+ expect(p.business.quotes[0].pricing.totals).toEqual({film:100,shot:120,still:20,carousel:5});
+ await page.locator('[data-business-tab=requirements]').click();
+ await page.locator('.list-row').filter({has:page.locator('h3',{hasText:/^B$/})}).locator('[data-action=edit-video]').click();
+ await page.locator('#edit [name=quantityMax]').fill('8');
+ await page.locator('#edit [type=submit]').click();
+ await page.locator('[data-business-tab=quote]').click();
+ await expect(f.locator('[name=rate-1]')).toHaveValue('');
+ await expect(page.locator('.price-history')).toContainText('260');
+ expect(errors).toEqual([]);
+});
+

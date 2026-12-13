@@ -12,8 +12,9 @@ http.createServer(async(req,res)=>{
   const url=new URL(req.url,`http://127.0.0.1:${port}`);
   if(url.pathname.startsWith('/api/')){
    const headers=new Headers(req.headers);headers.delete('oai-authenticated-user-id');
-   const request=new Request(url,{method:req.method,headers,...(!['GET','HEAD'].includes(req.method)?{body:Readable.toWeb(req),duplex:'half'}:{})});
-   const response=await handleAPI(request,process.env);res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
+   const cancel=new AbortController();res.on('close',()=>{if(!res.writableEnded)cancel.abort()});
+   const request=new Request(url,{signal:cancel.signal,method:req.method,headers,...(!['GET','HEAD'].includes(req.method)?{body:Readable.toWeb(req),duplex:'half'}:{})});
+   const response=await handleAPI(request,process.env);res.writeHead(response.status,Object.fromEntries(response.headers));Readable.fromWeb(response.body).on('error',()=>res.destroy()).pipe(res);return;
   }
   const name=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname);
   // Only explicitly supported top-level browser assets; never expose generated backend files or env files.

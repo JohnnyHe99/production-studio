@@ -1,3 +1,4 @@
+import {metricsHTML} from './report.mjs';
 import {VISUAL} from './visual-copy.mjs';
 import {isPicture,visualSource,timestamp} from './visual-media.mjs';
 import {AI_COPY} from './agent-ui.mjs';
@@ -20,7 +21,7 @@ export function visualHTML(lang){
   <p class="small muted">${u.hint}</p>
   <div id="visual-body"></div>
   <dialog id="visual-zoom"><div class="visual-tools"><span></span><button type="button" class="text-button">${u.close} ×</button></div><img></dialog>
-  <div role="status" id="visual-state"></div>
+  <div role="status" id="visual-state"></div><div id="visual-metrics"></div>
   <button type="button" class="text-button" id="visual-stop" hidden>${u.cancel}</button>
   <div id="visual-review" hidden>
    <label class="field"><span>${u.review}</span><textarea rows="10" id="visual-result"></textarea><small>${u.reviewHint}</small></label>
@@ -49,7 +50,7 @@ const validUrl=x=>{try{const url=new URL(x);return /^https?:$/.test(url.protocol
 const post=async(path,body,signal)=>{
  const response=await fetch('/api/agent/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
  const r=await response.json();
- if(!response.ok)throw Error(r.error?.code||'failed');
+ if(!response.ok)throw Object.assign(Error(r.error?.code||'failed'),{metrics:r.metrics});
  return r;
 };
 export function attachVisual(form,lang,onChange){
@@ -221,7 +222,11 @@ export function attachVisual(form,lang,onChange){
   get('send').onclick=()=>run(u.processing,async signal=>{
    const set=selected();
    if(media.kind==='bili')mode='reference';
-   const result=await post('vision',{language:lang,mode,images:set.map(x=>x.data)},signal);
+   const start=performance.now(),meter=get('metrics');meter.replaceChildren();
+   let result;
+   try{result=await post('vision',{language:lang,mode,images:set.map(x=>x.data)},signal)}
+   catch(err){meter.innerHTML=metricsHTML(err.metrics||{elapsedMs:performance.now()-start,partial:true},lang);throw err}
+   meter.innerHTML=metricsHTML(result.metrics,lang);
    signal.throwIfAborted();
    const value=report(result.items,set,mode,u);
    if(!value){error.textContent=u.empty;return}

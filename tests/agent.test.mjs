@@ -60,14 +60,14 @@ test('adopting AI merges rather than replacing manual entries and preserves budg
 test('tentative assets only become quotation questions and stills need their own evidence',async()=>{
  const p=plan();
  const brief=input.brief+' 另需两张KV，完整版暂定。';
- p.otherDeliverables=[{title:'KV 2张',evidence:'两张KV',scope:'requested'}];
+ p.otherDeliverables=[{title:'KV',category:'still',quantity:2,quantityMax:null,evidence:'两张KV',scope:'requested'}];
  p.deliverables.push({title:'完整版',seconds:null,platform:null,aspect:null,evidence:'完整版暂定',scope:'tentative'});
  for(const language of ['zh','ko']){
   const result=await runAgent(parseInput({brief,language}),env,mockAPI([call(p),final(p)]));
   assert.deepEqual(result.plan.deliverables.map(x=>x.title),['主片']);
   assert.match(result.plan.questions[0],language==='ko'?/견적에 포함/:/纳入报价/);
   const saved=fromDraft(mergePlan({...emptyDraft(),brief,name:'A'},result,()=>crypto.randomUUID()));
-  assert.equal(saved.otherDeliverables,'KV 2张');
+  assert.equal(saved.otherDeliverables,'');assert.equal(saved.deliverables[1].category,'still');assert.equal(saved.deliverables[1].quantity,2);
   assert.match(saved.unresolved,/完整版暂定/);
   assert.equal(saved.phase,'business');
  }
@@ -98,7 +98,7 @@ test('reference-only observations cannot establish a video, photo, date or numbe
  const fixture={...input,brief:'[REF] '+input.brief+'\n[REF] 交付视频：5\n[REF] 2027-01-03'};
  const p=plan();
  p.tasks[0].due='2027-01-03';
- p.otherDeliverables.push({title:'额外材料',scope:'requested',evidence:'拍摄日期待确认。'});
+ p.otherDeliverables.push({title:'额外材料',category:'other',quantity:null,quantityMax:null,scope:'requested',evidence:'拍摄日期待确认。'});
  assert.ok(validatePlan(p,fixture).issues.length>=4);
  const blank={...plan(),deliverables:[],tasks:[],questions:[{gap:'交付内容',effect:'scope',question:'需要交付哪些内容？'}]};
  const result=await runAgent(fixture,env,mockAPI([call(blank),final(blank)]));
@@ -116,7 +116,7 @@ test('vision passes only bounded inline JPEGs to the model in order and rejects 
  for(const images of [[],Array(7).fill(body.images[0]),['https://example.invalid/file.jpeg'],[body.images[0]+'x'.repeat(1450000)]]){
   assert.equal((await send({...body,images})).status,400);
  }
- assert.deepEqual(await (await send()).json(),{items:[item]});
+ const visual=await (await send()).json();assert.deepEqual(visual.items,[item]);assert.equal(visual.metrics.estimatedUSD,0.0017);
  assert.equal(api.bodies[0].store,false);
  assert.equal(api.bodies[0].input[1].content[1].image_url,body.images[0]);
  assert.match(api.bodies[0].input[1].content[0].text,/Korean/);
@@ -162,8 +162,8 @@ test('deep analysis uses Astra Max across tool turns and does not leak client mo
  const result=await response.json();
  assert.equal(result.run.model,'gpt-6.3-astra');
  assert.equal(result.run.effort,'max');
- assert.equal(api.bodies.length,2);
- assert.ok(api.bodies.every(b=>b.model==='gpt-6.3-astra'&&b.reasoning.effort==='max'&&!b.store&&b.max_output_tokens===14000));
+ assert.equal(api.bodies.length,1);
+ assert.ok(api.bodies.every(b=>b.stream&&b.model==='gpt-6.3-astra'&&b.reasoning.effort==='max'&&!b.store&&b.max_output_tokens===22000));
  assert.equal(JSON.parse(api.bodies[0].input[1].content).mode,undefined);
  assert.throws(()=>parseInput({...input,mode:'ultra'}),/INVALID_INPUT/);
  const standard=mockAPI([call(plan()),final(plan())]);
@@ -181,7 +181,7 @@ test('quotation status respects definite scope, uncertain versions, specificatio
  assert.equal(ready.run.report.status,'draft');
  assert.equal(ready.run.report.risks.length,0);
  assert.equal((await assess(p,'交付视频：2\n'+brief)).run.report.status,'hold');
- p.otherDeliverables=[{title:'预告海报',scope:'tentative',evidence:'海报暂定'}];
+ p.otherDeliverables=[{title:'预告海报',category:'still',quantity:1,quantityMax:null,scope:'tentative',evidence:'海报暂定'}];
  const estimate=await assess(p,brief+'海报暂定');
  assert.equal(estimate.run.report.other,0);
  assert.equal(estimate.run.report.status,'estimate');
@@ -218,4 +218,67 @@ test('a cost exposure alone precludes a firm draft, a scope risk takes precedenc
  const result=await assess(p,input.brief+' TV');
  assert.equal(result.run.report.status,'hold');
  assert.equal(result.run.report.risks[0].effect,'scope');
+});
+
+import {meter} from '../worker/meter.mjs';
+import {metricsHTML} from '../dist/report.mjs';
+test('pricing counts cache reads, writes and reasoning once, and flags missing usage',()=>{
+ const m=meter();
+ for(const [input,cached,write,output] of [[4387,0,4253,1646],[6085,4384,1698,1623]]){
+  m.begin();m.record({usage:{input_tokens:input,input_tokens_details:{cached_tokens:cached,cache_write_tokens:write,cache_write_tokens_details:{ttl_30m_tokens:write,ttl_12h_tokens:0}},output_tokens:output,output_tokens_details:{reasoning_tokens:81}}},'gpt-6.1-terra');
+ }
+ assert.equal(m.snapshot().estimatedUSD,0.02413995);
+ m.begin();
+ assert.equal(m.snapshot().partial,true);
+ assert.match(metricsHTML(m.snapshot(),'ko'),/일부 사용량/);
+ m.record({usage:{input_tokens:23,output_tokens:5}},'no-rate');
+ assert.equal(m.snapshot().estimatedUSD,null);
+ assert.match(metricsHTML(m.snapshot(),'zh'),/暂无法估算/);
+});
+test('deep stream skips duplicate call, validates repairs, never emits raw events',async()=>{
+ const invalid=plan();invalid.deliverables[0].evidence='unsupported';
+ let n=0;
+ const fetchImpl=async()=>{
+  const answer=call(n++?plan():invalid);
+  const events='data: '+JSON.stringify({type:'response.created',extra:'private'})+'\r\n\r\ndata: '+JSON.stringify({type:'response.completed',response:answer})+'\n\n';
+  return new Response(events,{headers:{'content-type':'text/event-stream'}});
+ };
+ const r=req({...input,mode:'deep'});
+ r.headers.set('X-Analysis-Progress','1');
+ const text=await (await handleAPI(r,env,{fetchImpl})).text();
+ assert.ok(text.startsWith('\n'));assert.doesNotMatch(text,/private|unsupported/);
+ const result=JSON.parse(text);
+ assert.equal(n,2);assert.equal(result.run.toolChecks,2);
+ assert.equal(result.run.metrics.estimatedUSD,0.0176);
+ assert.equal(result.run.metrics.partial,false);
+ assert.ok(result.run.metrics.elapsedMs>=0);
+ assert.deepEqual(result.run.trace.map(x=>x.valid),[false,true]);
+});
+test('request abort releases streaming lock, invalid or interrupted calls cannot be adopted',async()=>{
+ const r=req({...input,mode:'deep'});r.headers.set('X-Analysis-Progress','1');
+ let aborted=false;
+ const response=await handleAPI(r,env,{fetchImpl:async(_,opts)=>new Promise((_,reject)=>opts.signal.addEventListener('abort',()=>{aborted=true;reject(Error('aborted'))}))});
+ await response.body.cancel();await new Promise(done=>setImmediate(done));assert.equal(aborted,true);
+ const p=plan();p.tasks[0].due='2099-01-02';
+ const next=await handleAPI(req({...input,mode:'deep'}),env,{fetchImpl:async(_,opts)=>JSON.parse(opts.body).input.length===2?Response.json(call(p)):new Response(null,{status:429})});
+ const detail=await next.json();assert.equal(next.status,429);assert.equal(detail.metrics.partial,true);assert.equal(detail.plan,undefined);
+});
+test('still-only requests do not get fabricated film questions and typed counts survive adoption',async()=>{
+ const single={...plan(),deliverables:[],tasks:[],questions:[],otherDeliverables:[{title:'KV',scope:'requested',category:'still',quantity:2,quantityMax:null,evidence:'KV x 2'}]};
+ const result=await assess(single,'KV x 2','ko');
+ assert.equal(result.run.report.status,'draft');assert.equal(result.plan.questions.length,0);
+ const d=mergePlan({...emptyDraft(),brief:'KV x 2',name:'test'},result,crypto.randomUUID.bind(crypto));
+ const saved=fromDraft(d);assert.equal(saved.aiRun.metrics.estimatedUSD,0.0028);assert.equal(saved.deliverables[0].category,'still');
+ single.otherDeliverables[0].quantityMax=1;
+ assert.equal(validatePlan(single,{brief:'KV x 2'}).valid,false);
+});
+
+test('deep estimate includes long cache writes and rejects unsupported service tiers',()=>{
+ const result={model:'gpt-6.3-astra-2026-12-01',usage:{input_tokens:2000,input_tokens_details:{
+  cached_tokens:500,cache_write_tokens:1000,cache_write_tokens_details:{ttl_30m_tokens:400,ttl_12h_tokens:600}
+ },output_tokens:50}};
+ const m=meter();m.begin();m.record(result);
+ assert.equal(m.snapshot().estimatedUSD,0.0222);
+ m.begin();m.record({...result,service_tier:'priority'});
+ assert.equal(m.snapshot().estimatedUSD,null);
 });
