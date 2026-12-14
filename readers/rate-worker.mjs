@@ -1,6 +1,8 @@
 // Never transfer workbook contents, cached notes, formulas or client fields out of the reader.
 import {read,utils} from 'xlsx/xlsx.mjs';
 import {ZipReader,BlobReader} from '@zip.js/zip.js';
+import {alias,excluded,usageHint} from '../dist/resource-grade.mjs';
+import {resources} from '../dist/config-resources.mjs';
 import {sections} from '../dist/production-quote.mjs';
 
 const norm=x=>String(x??'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,'');
@@ -15,8 +17,8 @@ const hash=value=>digest(new TextEncoder().encode(JSON.stringify(value)));
 const codes=Object.keys(sections);
 const currency=s=>/krw|韩元|韩币|원화|한화|₩|\(원\)/i.test(s)?'KRW':/cny|rmb|人民币|위안|元\)|￥/i.test(s)?'CNY':'';
 const isRate=s=>/^(rate|unitprice|单价|단가)(\((krw|韩元|원|cny|rmb|人民币|위안)\)|krw|cny)?$/i.test(s);
-const isName=s=>/^(detail|details|description|item|明细|明细名称|项目名称|品名|费用名称|세부항목명|세부내역|내역|품명|항목)$/i.test(s);
-const isPackage=s=>/^(perproject|lumpsum|package|按项目计|整包|包干|일괄|프로젝트당)$/i.test(s);
+const isName=s=>/^(detail|details|description|item|报价项目|内容|明细|明细名称|项目名称|品名|费用名称|세부항목명|세부내역|내역|품명|항목)$/i.test(s);
+const isPackage=s=>/^(perproject|lumpsum|package|每个项目|按项目计|整包|包干|일괄|프로젝트당)$/i.test(s);
 const summary=/(^total|subtotal|grandtotal|total$|소계|총계|합계|小计|合计|总计|总价|[%％])/i;
 function guess(name,section,pack,explicit){
  if(pack)return {unit:'job',day:'once'};
@@ -27,6 +29,20 @@ function guess(name,section,pack,explicit){
   /^(人|명|person)$/.test(u)?'person':/^(个|件|ea|개)$/.test(u)?'piece':/^(套|set|세트)$/.test(u)?'kit':
   ['production','crew','direction','talent'].includes(section)?'person':section==='equipment'?'kit':'job';
  return {day,unit};
+}
+function heading(s){
+ const title=s.replace(/^[0-9.、)]+/,'');
+ return [
+ ['crew',/^(技术部门|技术团队|技术组|techteam|technicalcrew|director&tech|촬영팀)/],
+ ['equipment',/^(拍摄设备|器材|equipment|장비)/],
+ ['location',/^(摄影棚|场地|场所|studio|스튜디오)/],
+ ['production',/^(制片部门|制片人员|productionstaff|제작팀)/],
+ ['direction',/^(导演部门|导演及|director&ad|연출팀)/],
+ ['art',/^(美术|artdepartment|미술)/],
+ ['logistics',/^(拍摄当日制作|差旅|前期筹备与拍摄|前期制作&)/],
+ ['post',/^(后期制作|postproduction|후반제작)/],
+ ['talent',/^(演员|模特|talents)/]
+ ].find(([,re])=>re.test(title))?.[0];
 }
 function scan(ws,sheet){
  const range=utils.decode_range(ws['!fullref']||ws['!ref']||'A1');
@@ -40,11 +56,14 @@ function scan(ws,sheet){
   const code=/^[a-o]$/.test(line[0])?line[0].charCodeAt(0)-97:-1;
   // Some blocks repeat their column titles, or replace the detail title with a number.
   if((name>=0||code>=0)&&(rate>=0||name>=0&&line.some(currency))){
-   if(code>=0){section=codes[code];markers.push([i,code]);}
-   const total=line.findIndex(x=>/estimate|报价|견적|금액|amount|合计/.test(x)&&currency(x));
+   if(code>=0){
+    const title=[0,1,2].map(c=>norm(val(ws,i-1,c))).join('');
+    section=heading(title)||codes[code];markers.push([i,code]);
+   }
+   const total=line.findIndex(x=>/estimate|报价|견적|금액|amount|合计|金额/.test(x)&&currency(x));
    const cur=currency(line[rate]||'')||currency(line[total]||'');
    header=rate>=0&&cur?{name:name>=0?name:2,rate,currency:cur,total,
-    unit:line.findIndex(x=>/^(单位|단위|unit)$/.test(x))}:null;
+    days:line.findIndex(x=>/^(天数|天|days|일수)$/.test(x)),unit:line.findIndex(x=>/^(计费单位|单位|단위|unit)$/.test(x))}:null;
    continue;
   }
   if(!header)continue;
@@ -59,8 +78,13 @@ function scan(ws,sheet){
     !Number.isSafeInteger(Math.round(value*100))||Math.round(value*100)/100!==value||
     (header.currency==='KRW'&&!Number.isInteger(value))){skipped++;continue;}
   const kind=pack?'package':positive(total)?'quoted':'reference';
-  const explicit=header.unit>=0?line[header.unit]:line[9]||line[10];
-  rows.push({name:item,row:i+1,sheet,section,currency:header.currency,rate:value,kind,...guess(item,section,pack,explicit)});
+  const explicit=(header.unit>=0?line[header.unit]:line[9]||line[10]||'').replace(/\/(天|일|day)$/,'');
+  const known=alias(item),canonical=known&&resources[known],part=canonical?canonical[0]:section;
+  const guessed=guess(item,part,pack,explicit);
+  if(!pack&&canonical&&(!explicit||/^\d+$|^(ea|天|day|일)$/.test(explicit)))guessed.unit=canonical[2];
+  const n=header.days>=0?val(ws,i,header.days):null;
+  const review=excluded(item)||(part==='post'&&positive(n)&&n>1)||/元\/分钟|每分钟|분당|每条|每集/.test(item);
+  rows.push({name:item,row:i+1,sheet,section:part,currency:header.currency,rate:value,kind,...guessed,...(review?{profile:{review:true}}:{})});
  }
  return {rows,markers,skipped};
 }
@@ -87,6 +111,7 @@ async function inspect(file){
  const sheets=summarySheet?[summarySheet]:visible.filter(n=>norm(n)!=='index');
  if(sheets.length>20)throw Error('limits');
  const entries=[];let skipped=0;
+ const use=usageHint(file.name);
  for(const sheet of sheets){
   const ws=book.Sheets[sheet];if(!ws)continue;
   const {rows,markers,skipped:n}=scan(ws,sheet);skipped+=n;
@@ -94,7 +119,7 @@ async function inspect(file){
   // The two identity fields are used for a one-way local grouping key only.
   const identity=index&&summarySheet?[10,25].map(c=>norm(val(index,1,c))):[];
   const family=identity.length===2&&identity.every(Boolean)&&markers.length>=8?await hash([identity,markers]):fileId;
-  for(const row of rows)entries.push({...row,family,source:fileId,id:fileId+'-'+book.SheetNames.indexOf(sheet)+'-'+row.row});
+  for(const row of rows)entries.push({...row,...(use?{profile:{...row.profile,use}}:{}),family,source:fileId,id:fileId+'-'+book.SheetNames.indexOf(sheet)+'-'+row.row});
  }
  if(!entries.length)throw Error('template');
  return {entries,skipped,alias:ext.toUpperCase()+' · '+fileId.slice(0,6).toUpperCase()};

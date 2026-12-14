@@ -1,4 +1,4 @@
-import {readFile,writeFile,mkdir,readdir,copyFile} from 'node:fs/promises';
+import {cp,readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
 import {extname} from 'node:path';
 import {build} from 'esbuild';
 import {buildReaders} from './build-readers.mjs';
@@ -10,12 +10,12 @@ for(const name of await readdir('dist')){
 }
 if(!assets['/index.html'])throw Error('Missing application HTML');
 await writeFile('worker/assets.generated.mjs','export default '+JSON.stringify(assets)+';\n');
-await mkdir('dist/server',{recursive:true});await mkdir('dist/.openai',{recursive:true});
+await mkdir('dist/server',{recursive:true});
 await build({entryPoints:['worker/index.mjs'],outfile:'dist/server/index.js',bundle:true,format:'esm',platform:'browser',target:'es2022'});
-await copyFile('.openai/hosting.json','dist/.openai/hosting.json');
+await cp('drizzle','dist/drizzle',{recursive:true,filter:p=>!p.includes('._')});
 const worker=(await import('../dist/server/index.js?build='+Date.now())).default;
 const page=await worker.fetch(new Request('https://studio.test/'),{});
 if(page.status!==200||!(await page.text()).includes('app.mjs'))throw Error('Built page failed validation');
 const status=await worker.fetch(new Request('https://studio.test/api/agent/status'),{});
-if((await status.json()).configured!==false)throw Error('Unexpected credential');
-console.log('Worker verified: static assets and API status');
+if(status.status!==401)throw Error('Unexpected credential');
+console.log('Worker verified: static assets and sign-in boundary');

@@ -1,8 +1,8 @@
 import assets from './assets.generated.mjs';
-import {handleAPI} from './agent.mjs';
+import {companyAPI} from './company.mjs';
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
- if(path.startsWith('/api/'))return handleAPI(request,env);
+ if(path.startsWith('/api/'))return companyAPI(request,env);
  if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405});
  const asset=assets[path==='/'?'/index.html':path];
  if(!asset)return new Response('Not found',{status:404});

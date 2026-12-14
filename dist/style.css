@@ -321,3 +321,117 @@ html[lang=ko] .report-body{word-break:keep-all}
  .rate-select{align-items:flex-start;flex-direction:column}
  .rate-edit .summary-line,.rate-sources .summary-line{flex-wrap:wrap}
 }
+
+/* Pre-quote work is actionable now. Execution stays in a separate plan. */
+@media(min-width:1000px){.report-body .report-stats.with-business{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.prequote-plan,.execution-plan{margin:24px 0;padding:18px;border:1px solid var(--line);border-radius:12px}
+.prequote-plan .ai-item:last-child,.execution-plan .ai-item:last-child{border-bottom:none;padding-bottom:0}
+.execution-plan summary{cursor:pointer;font-size:1.05rem;font-weight:650}
+.commercial-checklist .list-row{flex-wrap:wrap;gap:6px}
+.commercial-checklist .checkbox{flex:1 1 14rem;overflow-wrap:anywhere}
+.commercial-checklist .checkbox input{flex:none}
+.commercial-checklist .done .checkbox span{text-decoration:line-through;color:var(--muted)}
+
+/* Customer follow-up and internal production notes */
+.contact-panel,.contact-preview,.message-input,.outreach,.out-fact>div,.follow-section,.follow-line{min-width:0;overflow-wrap:anywhere}
+.contact-preview[hidden],.contact-existing[hidden],.reply-pane[hidden]{display:none}
+.message-history,.message-input,.outreach,.follow-section{margin-block:16px}
+.message-input h3,.outreach h3,.follow-section h3{margin-bottom:10px}
+.message-input p,.resource-note p,.reply-box p{margin:10px 0;line-height:1.7}
+.message-input [role=status]:empty{display:none}
+.message-input [role=status]{scroll-margin-top:84px}
+.contact-panel .message-input:first-child{margin-top:0}
+.contact-preview .ai-preview{border:0;background:none;padding:0}
+.reply-box,.resource-note{margin-block:22px;border:1px solid var(--line);padding:clamp(14px,2vw,22px);border-radius:12px;background:#101010}
+.reply-box .section-head h3,.reply-box p{margin:0}
+.reply-box textarea{display:block;line-height:1.75;margin:0 0 12px;padding:14px;min-height:172px;field-sizing:content}
+.reply-box .muted{margin-top:10px}
+.out-fact{padding:12px 0;border-bottom:1px solid var(--line);display:grid;gap:12px;grid-template-columns:minmax(76px,auto) 1fr;align-items:baseline}
+.out-fact span{border-radius:6px;background:var(--soft);padding:4px 9px;text-align:center}
+.out-fact small,.resource-note small{margin-top:4px;display:block;color:var(--muted);line-height:1.65}
+.follow-line,.prequote-plan .follow-section{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.follow-line label{line-height:1.5;font-weight:600}
+.follow-line p{margin:7px 0}
+.follow-line>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.follow-line select{max-width:100%;min-width:0;flex:1 1 160px;font-size:14px;min-height:40px}
+.follow-line:is([data-state="confirmed"],[data-state="paused"]) .checkbox span{color:var(--muted)}
+.follow-line[data-state="confirmed"] .checkbox span{text-decoration:line-through}
+.follow-line:is([data-state="waiting"],[data-state="review"]) select{background-color:var(--soft);border-color:var(--muted)}
+.waiting-panel{margin:22px 0}
+.waiting-panel summary{font-weight:700}
+@media (max-width:560px){.reply-box .language{display:flex}.out-fact{grid-template-columns:1fr;justify-items:start;gap:6px}.reply-box textarea{font-size:16px}.contact-panel{padding:16px}}
+.round-summary{background:var(--soft);border-radius:10px;padding:16px;margin:14px 0}
+.round-summary p{margin:8px 0 0;line-height:1.65}
+.contact-panel,.message-input,.outreach{scroll-margin-top:90px}
+
+/* Three alternative production plans, with separate working and client sheets. */
+.config-studio{min-width:0;max-width:100%;overflow-wrap:anywhere;container:config / inline-size}
+.config-studio .co-eyebrow{color:var(--muted);letter-spacing:.15em;font-size:.72rem;font-weight:650}
+.config-studio h2{margin:6px 0}
+.config-heading,.config-book{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.config-studio p{line-height:1.65;margin:10px 0}
+.config-fields,.cfg-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0;align-items:end}
+.config-fields .field{margin:0}
+.config-fields .field span{font-size:.86rem}
+.config-book{border:1px solid var(--line);border-radius:9px;background:#101010;padding:12px 16px;margin:18px 0}
+.config-book a{font-size:.85rem;text-underline-offset:4px;color:var(--ink)}
+.config-studio .actions{margin-block:16px}
+.config-studio [role=status]:empty{display:none}
+.cfg-cards{align-items:stretch}
+.cfg-choice{display:flex;align-items:stretch;flex-direction:column;gap:9px;padding:16px;text-align:left;border-radius:12px;border:1px solid #474747;background:#101010;color:var(--ink);font-variant-numeric:tabular-nums;min-width:0}
+.cfg-choice:hover{border-color:#c2c2c2}
+.cfg-choice[aria-pressed=true],.cfg-tabs [aria-pressed=true]{background:#efefed;border-color:#efefed;color:#141414}
+.cfg-choice>span:first-child{font-size:.88rem;font-weight:600}
+.cfg-choice>strong{font-size:clamp(1.13rem,3.2cqw,1.65rem);letter-spacing:-.025em}
+.cfg-choice small,.cfg-profit,.cfg-balance{line-height:1.55;font-size:.83rem}
+.cfg-choice small{opacity:.85}
+.cfg-balance[data-over=true]{font-weight:800;text-decoration:underline;text-underline-offset:4px}
+.cfg-profit{border-top:1px solid #85858577;margin-top:auto;padding-top:10px}
+.cfg-pending,.cfg-notes{padding:16px 0;border-bottom:1px solid var(--line)}
+.cfg-notes h3,.cfg-pending p,.cfg-notes p:last-child{margin:0}
+.cfg-pending p{margin-top:5px}
+.cfg-sheet{padding:16px 0;min-width:0}
+.cfg-scroll{border:1px solid var(--line);border-radius:10px;max-width:100%;overflow:auto}
+.cfg-table{width:100%;font-size:.9rem;border-collapse:collapse;text-align:right;line-height:1.45;font-variant-numeric:tabular-nums}
+.cfg-table :is(th,td){padding:12px 8px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+.cfg-table tr th:first-child{text-align:left;padding-left:14px}
+.cfg-table thead th,.cfg-table tfoot{background:#202020;font-size:.85rem}
+.cfg-table small{display:block;font-size:.75rem;color:var(--muted);margin-top:5px;white-space:normal}
+.cfg-table tbody th{white-space:normal;min-width:96px}
+.cfg-table input{min-height:38px;min-width:56px;width:68px;text-align:right;padding:6px 4px;font-size:14px;appearance:textfield}
+.cfg-table input::-webkit-inner-spin-button{appearance:none}
+.cfg-rate{width:114px;white-space:normal;margin-left:auto}
+.cfg-rate input{width:100%}
+.cfg-table .text-button{font-size:.8rem;padding-inline:3px}
+.cfg-rate details summary{font-size:.78rem;cursor:pointer}
+.cfg-rate details select{width:100%;margin-top:6px;min-height:36px;padding:4px 20px 4px 4px;font-size:13px}
+.cfg-client label:has([data-setting=percent]){display:none}
+.cfg-table tfoot th,.cfg-table tfoot td{border-bottom:none;font-weight:700}
+@container config (max-width:620px){
+ .config-fields,.cfg-cards{grid-template-columns:1fr;gap:8px}
+ .cfg-choice{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 8px;padding:13px}
+ .cfg-choice>strong{text-align:right}
+ .cfg-choice small,.cfg-choice .cfg-balance{grid-column:1/-1;word-break:keep-all;text-align:left}
+ .cfg-profit{grid-column:1/-1;padding-top:5px}
+ .cfg-rate input{font-size:16px}
+}
+
+/* Resource matching */
+.spec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px 18px;margin:18px 0;align-items:end}
+.spec-grid .field{margin:0;min-width:0}
+.rate-wide{grid-column:1/-1}
+.rate-meta{font-size:.85rem;color:#e1e2df;overflow-wrap:anywhere}
+.rate-action{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}
+.rate-line .rate-action .btn{font-size:13px;padding:7px 10px}
+.cfg-filter{padding:14px 16px;background:#0d0d0d;border:1px solid var(--line);border-radius:10px;margin:14px 0}
+.cfg-filter summary{cursor:pointer;font-size:.95rem;font-weight:600}
+.cfg-table .field{margin:6px 0 0;display:block}
+.cfg-table [data-scale]{width:100%;min-width:118px;min-height:34px;padding:4px;font-size:13px}
+.cfg-client .cfg-filter{display:none}
+@media(max-width:720px){.rate-line .rate-action{flex-direction:column}.rate-line .rate-action .btn{white-space:normal}.cfg-table [data-scale]{font-size:16px}}
+
+.cfg-review{border-left:2px solid #aaa;background:#191919;padding:16px 20px;margin:12px 0 20px}
+.cfg-review ul{padding:0;margin:0;list-style:none;display:grid;gap:0 26px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.cfg-review li{border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:6px 0;gap:5px}
+.cfg-review li span{font-size:14px;font-variant-numeric:tabular-nums}
+.cfg-review .text-button{padding:5px 0;text-decoration:underline;text-underline-offset:4px}

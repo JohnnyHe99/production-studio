@@ -31,3 +31,31 @@ dist/reader-*.mjs
 ~$*
 
 studio-rates-*.json
+
+dist/drizzle/
+.studio-local/
+*.sqlite*
+
+# Public V19 is built only from reviewed source, with local fixtures.
+.openai/
+*.sqlite*
+*.db
+*.db-*
+*.sql.gz
+*.csv
+*.tsv
+*.jsonl
+*.zip
+*.p12
+*.pfx
+*.secrets.*
+*.log
+.npmrc
+.wrangler/
+.vercel/
+.env.*
+!.env.example
+/backups/
+/customer-data/
+/private/
+/exports/

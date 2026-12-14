@@ -1,4 +1,6 @@
-import {listRates,saveRates,removeRates,groupRates,convertRate,readExcel,readBackup} from './rate-store.mjs';
+import {gradeText,opts,gradeLabel,specForm} from './resource-fields.mjs';
+import {grades,uses,profile,details} from './resource-grade.mjs';
+import {listRates,saveRates,updateProfile,removeRates,groupRates,convertRate,readExcel,readBackup} from './rate-store.mjs';
 import {days,sections,units,label,MAX_LINES,calculateProduction} from './production-quote.mjs';
 import {productionText,rowHTML} from './production-ui.mjs';
 import {today} from './model.mjs';
@@ -6,7 +8,7 @@ import {rateText} from './rate-copy.mjs';
 
 const perPage=12;
 const uniqueSources=rows=>[...new Map(rows.map(e=>[e.source,e])).values()];
-const defaults=()=>({query:'',section:'',source:'',currency:'',kind:'',page:0});
+const defaults=()=>({query:'',section:'',source:'',currency:'',kind:'',grade:'',use:'',page:0});
 const reduced=s=>s.toLowerCase().normalize('NFKC').replace(/\s/g,'');
 const manualId=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
 
@@ -40,7 +42,7 @@ function insert(form,v,lang,ui){
 }
 
 export function mountRates(root,lang,ui,form=null){
- const t=rateText[lang],p=productionText(lang),{esc,money,field,select}=ui;
+ const g=gradeText[lang],t=rateText[lang],p=productionText(lang),{esc,money,field,select}=ui;
  const controller=new AbortController(),{signal}=controller;
  let entries=[],batch=null,selected=new Set(),filters=defaults(),groups=[],shown=[],byID=new Map(),editing=null;
  const get=s=>root.querySelector(s);
@@ -72,7 +74,9 @@ export function mountRates(root,lang,ui,form=null){
   ${batch.books.map((book,i)=>`<div class="rate-file">
     <span>${esc(book.name)}<small class="muted">${book.count} ${t.total}</small></span>
     ${field(t.alias,'alias-'+i,book.alias,'text','maxlength="100" required')}
-    ${field(t.date,'date-'+i,book.date,'date')}</div>`).join('')}
+    ${field(t.date,'date-'+i,book.date,'date')}
+    ${select(g.use,'use-'+i,opts(uses,lang,g.unknown),book.use)}
+    ${select(g.sourceGrade,'grade-'+i,opts(grades,lang,g.unknown),book.grade)}</div>`).join('')}
   <p class="muted small">${t.exclude} ${n} · ${t.kept} ${batch.duplicate}</p></div>`;
  }
  function browse(message=''){
@@ -86,7 +90,7 @@ export function mountRates(root,lang,ui,form=null){
   const statistic=(value,name)=>name===t.changed&&value?
    `<button type="button" data-rate="compare" aria-pressed="${filters.kind==='changed'}"><strong>${value}</strong>${name}</button>`:
    `<div><strong>${value}</strong>${name}</div>`;
-  const kinds=['quoted','reference','package','manualLabel','changed'];
+  const kinds=['quoted','reference','package','manualLabel','cost','changed'];
   root.innerHTML=heading()+alert+`<p class="rate-status" role="status">${esc(message)}</p>`+
    (preview?review():controls())+
    `<div class="rate-stats">${statistic(sources.length,t.sources)}${statistic(groups.length,t.items)}${statistic(records.length,t.total)}${statistic(groups.filter(g=>g.changed).length,t.changed)}</div>
@@ -98,6 +102,8 @@ export function mountRates(root,lang,ui,form=null){
     ${select(t.filter,'kind',[['',t.all],...kinds.map(k=>[k==='manualLabel'?'manual':k,t[k]])],filters.kind)}
     ${select(t.currency,'currency',[['',t.all],...cur],filters.currency)}
     ${select(t.source,'source',[['',t.anySource],...sources.map(e=>[e.source,e.alias])],filters.source)}
+    ${select(g.grade,'grade',opts(grades,lang,g.any).concat([['none',g.unknown]]),filters.grade)}
+    ${select(g.use,'use',opts(uses,lang,g.any).concat([['none',g.unknown]]),filters.use)}
    </div>
    <div class="section-head rate-select"><span data-count></span><div class="actions">
    ${preview?button('select',t.pickAll)+button('unselect',t.pickNone):''}${button('clear',t.clear)}</div></div>
@@ -115,9 +121,9 @@ export function mountRates(root,lang,ui,form=null){
  }
  function results(){
   const f=filters,query=reduced(f.query);
-  const matches=e=>(!f.source||e.source===f.source)&&(!f.kind||f.kind==='changed'||e.kind===f.kind)&&
+  const matches=e=>(!f.grade||f.grade===(profile(e).grade||'none'))&&(!f.use||f.use===(profile(e).use||'none'))&&(!f.source||e.source===f.source)&&(!f.kind||f.kind==='changed'||e.kind===f.kind)&&
     (!f.currency||e.currency===f.currency);
-  const search=g=>!query||g.items.some(v=>reduced([v.name,v.alias,v.sheet,label(sections,v.section,lang)].join(' ')).includes(query));
+  const search=g=>!query||g.items.some(v=>reduced([v.name,v.alias,v.sheet,gradeLabel(v,lang),label(sections,v.section,lang)].join(' ')).includes(query));
   get('[data-rate=compare]')?.setAttribute('aria-pressed',String(f.kind==='changed'));
   const filtered=groups.filter(g=>search(g)&&(!f.section||f.section===g.section)&&(f.kind!=='changed'||g.changed)&&g.items.some(e=>byID.has(e.id)&&matches(e)));
   shown=filtered.flatMap(g=>g.items.filter(e=>byID.has(e.id)&&matches(e)));
@@ -128,8 +134,8 @@ export function mountRates(root,lang,ui,form=null){
    const known=!byID.has(e.id);
    const note=`${esc(e.alias)} · ${e.kind==='manual'?'':esc(e.sheet)+' · '+(lang==='ko'?e.row+t.row:'第 '+e.row+' 行')+' · '}${esc(e.date||t.at+' '+e.at)}`;
    const action=batch?(known?t.known:`<input type="checkbox" aria-label="${esc(e.name)}" data-include="${e.id}" ${selected.has(e.id)?'checked':''}>`):
-    form?button('use',t.use,true,e.id):button('delete',t.remove,false,e.id);
-   return `<div class="rate-line"><div><strong>${esc(e.name)}</strong><small class="muted">${note}</small></div>
+    form?button('use',t.use,true,e.id):button('grade',g.edit,false,e.id)+button('delete',t.remove,false,e.id);
+   return `<div class="rate-line"><div><strong>${esc(e.name)}</strong><small class="muted">${note}</small><small class="rate-meta">${esc(gradeLabel(e,lang)||g.unknown)}</small></div>
     <span class="badge">${e.kind==='manual'?t.manualLabel:t[e.kind]}</span>
     <div class="rate-number"><strong>${money(e.rate,e.currency)}</strong><small class="muted">${e.currency} / ${label(units,e.unit,lang)} · ${label(days,e.day,lang)}</small></div>
     <div class="rate-action">${action}</div></div>`;
@@ -143,7 +149,7 @@ export function mountRates(root,lang,ui,form=null){
  async function load(message=''){
   const list=await listRates();
   if(signal.aborted)return;
-  entries=list;batch=null;filters=defaults();selected.clear();browse(message);
+  entries=form?list.filter(e=>e.kind!=='cost'):list;batch=null;filters=defaults();selected.clear();browse(message);
  }
  async function chooseFiles(files){
   if(!files.length)return;
@@ -157,7 +163,7 @@ export function mountRates(root,lang,ui,form=null){
     const result=await readExcel(file,signal);
     if(signal.aborted)return;
     const existing=entries.find(x=>x.source===result.entries[0].source);
-    const book={alias:existing?.alias||result.alias,date:existing?.date||'',count:0,skipped:result.skipped,name:file.name};
+    const book={use:result.entries[0].profile?.use||'',grade:'',alias:existing?.alias||result.alias,date:existing?.date||'',count:0,skipped:result.skipped,name:file.name};
     for(const x of result.entries){
      if(known.has(x.id)){duplicate++;continue}
      known.add(x.id);book.count++;
@@ -186,7 +192,7 @@ export function mountRates(root,lang,ui,form=null){
     ${pack?`<p>${t.scope}</p>`:''}
     ${fx?field(t.fx,'fx',form.dataset.rateFx||'','number','required min="0.000001" max="9999999" step="0.000001"',t.fxHint):''}
     <div class="summary-line"><b>${t.converted} · ${currency}</b><output></output></div>`:
-    `<div class="grid-2">${field(t.alias,'alias',t.manualLabel,'text','required maxlength="100"')}${field(t.date,'date','','date')}</div>
+    `${select(t.purpose,'kind',[['manual',t.sale],['cost',t.cost]],'manual')}<div class="grid-2">${field(t.alias,'alias',t.manualLabel,'text','required maxlength="100"')}${field(t.date,'date','','date')}</div>
      <div class="grid-2">${field(p.rate,'rate','','number','required min="0.01" max="999999999999" step="0.01"')}${select(t.currency,'currency',cur,currency)}</div>`}
    ${field(p.name,'name',entry?.name||'','text','required maxlength="160"')}
    ${pick(p.group,'section',sections,'production')}
@@ -215,6 +221,13 @@ export function mountRates(root,lang,ui,form=null){
   e.preventDefault();e.stopPropagation();
   run(async()=>{
    const values=Object.fromEntries(new FormData(e.target));
+   if(e.target.dataset.profile){
+    const row=byID.get(e.target.dataset.profile);
+    if(!row||!await updateProfile(row,{...values,review:values.review==='on'}))throw Error('invalid');
+    const fresh=await listRates();if(signal.aborted)return;
+    entries=fresh;browse(g.saved);
+    return;
+   }
    const name=values.name.trim();
    if(!name)throw Error('invalid');
    if(editing){
@@ -224,7 +237,7 @@ export function mountRates(root,lang,ui,form=null){
     insert(form,v,lang,ui);
    }else{
     const source=manualId();
-    const v={...values,name,rate:Number(values.rate),source,family:source,id:source+'-0-1',sheet:'Manual',row:1,kind:'manual',at:today()};
+    const v={...values,name,rate:Number(values.rate),source,family:source,id:source+'-0-1',sheet:'Manual',row:1,kind:values.kind==='cost'?'cost':'manual',at:today()};
     try{readBackup({format:'studio-rates-v1',entries:[v]})}catch{throw Error('invalid')}
     await save([v]);
    }
@@ -251,7 +264,13 @@ export function mountRates(root,lang,ui,form=null){
   }else if(el.closest('.rate-review')){
    const [k,i]=el.name.split('-');
    batch.books[i][k]=el.value.trim();
-   for(const x of batch.fresh)if(x.book===Number(i))x[k]=batch.books[i][k];
+   for(const x of batch.fresh)if(x.book===Number(i)){
+    const val=batch.books[i][k];
+    if(k==='use'||k==='grade'){
+     if(k==='grade'&&(details(x.name).grade||details(x.name).area))continue;
+     x.profile={...x.profile,[k]:val};
+    }else x[k]=val;
+   }
    const selector=get('.rate-tools [name=source]');
    for(const o of selector.options)if(o.value)o.textContent=batch.fresh.find(e=>e.source===o.value).alias;
    results();
@@ -263,8 +282,17 @@ export function mountRates(root,lang,ui,form=null){
   if(a==='exit'){if(form)root.closest('dialog').close();else ui.go('home/quotes');return}
   if(a==='import'||a==='restore'){get(a==='import'?'#price-files':'#restore-rates').click();return}
   run(async()=>{
+   if(a==='grade'&&!form&&!batch){
+    const entry=byID.get(key),v=profile(entry);
+    root.innerHTML=heading()+alert+`<form class="panel rate-edit" data-profile="${esc(key)}"><h3>${g.heading} · ${esc(entry.name)}</h3>
+     <p>${esc(entry.alias)} · ${esc(entry.sheet)} #${entry.row} · ${money(entry.rate,entry.currency)}</p>
+     <div class="spec-grid">${specForm(lang,{...v,section:entry.section},ui)}</div>
+     <label class="checkbox"><input name="review" type="checkbox" ${v.review?'checked':''}>${g.hold}</label>
+     <div class="actions">${button('cancel',t.undo)}<button class="btn" type="submit">${t.save}</button></div></form>`;
+    get('.rate-edit').scrollIntoView({block:'nearest'});return;
+   }
    if(a==='new'||a==='use'){edit(byID.get(key));return}
-   if(a==='cancel'){if(batch)filters=defaults();batch=null;selected.clear();browse();return}
+   if(a==='cancel'){if(get('[data-profile]')){browse();return;}if(batch)filters=defaults();batch=null;selected.clear();browse();return}
    if(a==='commit'){
     const rows=batch.fresh.filter(x=>selected.has(x.id));
     if(!rows.length||rows.some(x=>!x.alias))throw Error('invalid');

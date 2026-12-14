@@ -30,7 +30,8 @@ test('conversion rounds to the target minor unit and rejects ambiguous backups',
 for(const lang of ['zh','ko'])test('local rate book review, version grouping, picker and backup '+lang,async({page},info)=>{
  const ko=lang==='ko',errors=[],sent=[];
  page.on('pageerror',e=>errors.push(e.message));
- page.on('request',r=>{if(r.method()!=='GET'||r.url().includes('/api/'))sent.push(r.url())});
+ // The only new network call is the same-origin session read. No import or rate payload may leave the browser.
+ page.on('request',r=>{const url=new URL(r.url());if(r.method()!=='GET'||url.pathname.startsWith('/api/')&&!(url.origin===new URL(page.url()).origin&&url.pathname==='/api/company'&&!url.search&&!r.postData()))sent.push(r.url())});
  if(ko)await page.setViewportSize({width:390,height:844});
  await page.goto('/#home/quotes');
  await page.evaluate(lang=>{

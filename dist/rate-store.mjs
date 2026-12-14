@@ -1,9 +1,10 @@
 import {sections,days,units,calculateProduction} from './production-quote.mjs';
+import {cleanProfile} from './resource-grade.mjs';
 import {validDate} from './model.mjs';
 
 // The local price book is deliberately outside project sync, AI input and customer exports.
 const TABLE='rates';
-const kinds=['quoted','package','reference','manual'];
+const kinds=['quoted','package','reference','manual','cost'];
 const hex=/^[a-f0-9]{64}$/;
 function checked(x){
  const str=(s,n)=>typeof s==='string'&&s.trim().length>0&&s.length<=n;
@@ -16,7 +17,7 @@ function checked(x){
   (x.kind==='package'&&(x.unit!=='job'||x.day!=='once')))throw Error('invalid');
  calculateProduction({percent:0,lines:[{...x,qty:1,duration:1}]},x.currency);
  const {id,source,family,alias,name,row,sheet,section,day,unit,rate,currency,kind,date,at}=x;
- return {id,source,family,alias,name,row,sheet,section,day,unit,rate,currency,kind,date,at};
+ return {id,source,family,alias,name,row,sheet,section,day,unit,rate,currency,kind,date,at,...(x.profile?{profile:cleanProfile(x.profile)}:{})};
 }
 export function readBackup(json){
  if(json?.format!=='studio-rates-v1'||!Array.isArray(json.entries)||!json.entries.length||json.entries.length>50000)throw Error('invalid');
@@ -55,6 +56,14 @@ export function saveRates(entries){
   return ()=>added;
  });
 }
+export function updateProfile(entry,spec){
+ const next=checked({...entry,profile:spec});
+ return transaction('readwrite',store=>{
+  const row=store.get(next.id);
+  row.onsuccess=()=>{if(row.result)store.put({...row.result,profile:next.profile})};
+  return ()=>!!row.result;
+ });
+}
 export const removeRates=ids=>transaction('readwrite',store=>{
  ids.forEach(id=>store.delete(id));return ()=>ids.length;
 });
@@ -62,7 +71,7 @@ export const removeRates=ids=>transaction('readwrite',store=>{
 export function groupRates(entries){
  const groups=new Map();
  for(const e of entries){
-  const k=[e.family,e.sheet.toLowerCase(),e.section,e.row,e.currency,e.kind==='package'].join('|');
+  const k=[e.family,e.sheet.toLowerCase(),e.section,e.row,e.currency,e.kind==='package',e.kind==='cost'].join('|');
   if(!groups.has(k))groups.set(k,{section:e.section,items:[]});
   groups.get(k).items.push(e);
  }

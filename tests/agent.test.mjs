@@ -4,11 +4,12 @@ import {runAgent,validatePlan,parseInput,handleAPI} from '../worker/agent.mjs';
 import {mergePlan} from '../dist/agent-ui.mjs';
 import {emptyDraft,fromDraft} from '../dist/model.mjs';
 const input=parseInput({brief:'制作30秒主片一条，9:16。拍摄日期待确认。',language:'zh'});
-const plan=()=>({summary:'主片拍摄计划',otherDeliverables:[],deliverables:[{title:'主片',scope:'requested',seconds:30,aspect:'9:16',platform:null,evidence:'制作30秒主片一条，9:16。'}],tasks:[{title:'确认拍摄日期',due:null,priority:1,reason:'原文说拍摄日期待确认'}],risks:[],questions:[{gap:'拍摄地点',effect:'cost',question:'拍摄地点在哪里？'}]});
+const intake=()=>({facts:[],replyZh:'请问您希望什么时候交付？',replyKo:'언제까지 필요하신가요?',recommendation:'内部核算棚时',tradeoff:'比较截帧和另拍',needBrief:false,needReference:false,needBudget:false,division:null,purpose:null,needCoverMethod:false,costDrivers:'场地、摄影器材'});
+const plan=()=>({intake:intake(),summary:'主片拍摄计划',otherDeliverables:[],deliverables:[{title:'主片',scope:'requested',seconds:30,aspect:'9:16',platform:null,evidence:'制作30秒主片一条，9:16。'}],tasks:[{title:'确认拍摄日期',due:null,priority:1,reason:'原文说拍摄日期待确认'}],risks:[],questions:[{gap:'拍摄地点',effect:'cost',question:'拍摄地点在哪里？'}]});
 const call=p=>({status:'completed',id:'fixture-call',output:[{type:'function_call',name:'validate_production_plan',call_id:'call_fixture',arguments:JSON.stringify(p)}],usage:{input_tokens:100,output_tokens:200}});
 const final=p=>({status:'completed',id:'fixture-final',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(p)}]}],usage:{input_tokens:200,output_tokens:300}});
 function mockAPI(sequence){const bodies=[];return {bodies,fetchImpl:async(url,options)=>{assert.equal(url,'https://api.openai.com/v1/responses');bodies.push(JSON.parse(options.body));assert.ok(sequence.length,'no excess API retries');return Response.json(sequence.shift());}};}
-const env={OPENAI_API_KEY:'test-only-not-a-real-key'};
+const env={OPENAI_API_KEY:'mock-v19'};
 const req=(body=input,origin='https://studio.test')=>new Request('https://studio.test/api/agent/plan',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
 test('agent calls a real local validation tool and passes its result back before finalizing',async()=>{
  const api=mockAPI([call(plan()),final(plan())]);const result=await runAgent(input,env,api);
@@ -26,7 +27,7 @@ test('grounding catches invented duration, aspect, evidence, date and duplicate 
  const wrong=plan();wrong.deliverables[0].seconds=60;wrong.deliverables[0].aspect='16:9';wrong.tasks[0].due='2026-02-30';
  const checked=validatePlan(wrong,input);assert.equal(checked.valid,false);assert.equal(checked.issues.length,3);
  wrong.deliverables[0].evidence='invented';wrong.deliverables.push({...wrong.deliverables[0]});assert.ok(validatePlan(wrong,input).issues.some(x=>x.includes('unique')));
- const empty={summary:'需要补充需求',otherDeliverables:[],deliverables:[],tasks:[],risks:[],questions:[{gap:'视频数量',effect:'scope',question:'需要几条视频？'}]};assert.equal(validatePlan(empty,input).valid,true);
+ const empty={intake:intake(),summary:'需要补充需求',otherDeliverables:[],deliverables:[],tasks:[],risks:[],questions:[{gap:'视频数量',effect:'scope',question:'需要几条视频？'}]};assert.equal(validatePlan(empty,input).valid,true);
 });
 test('schema rejects extra financial fields and wrong types',()=>{
  const p=plan();p.contract=30000;assert.equal(validatePlan(p,input).valid,false);delete p.contract;p.tasks[0].priority='1';assert.equal(validatePlan(p,input).valid,false);
@@ -281,4 +282,52 @@ test('deep estimate includes long cache writes and rejects unsupported service t
  assert.equal(m.snapshot().estimatedUSD,0.0222);
  m.begin();m.record({...result,service_tier:'priority'});
  assert.equal(m.snapshot().estimatedUSD,null);
+});
+
+import {agentInput} from '../dist/agent-ui.mjs';
+import {rankedTasks,normalizeStore} from '../dist/model.mjs';
+import {nextFollowup} from '../dist/business.mjs';
+test('first-contact questions lead in both languages, business actions stay out of production',async()=>{
+ for(const ko of [false,true]){
+  const lang=ko?'ko':'zh',p=plan();
+  p.intake={...intake(),needBrief:true,needReference:true,needBudget:true,division:ko?'누가 맡나요?':'由谁负责？',purpose:ko?'어떤 목적이신가요?':'目标是什么？',needCoverMethod:true};
+  const result=await assess(p,input.brief,lang),{plan:out,run}=result;
+  assert.deepEqual(run.report.gaps.slice(0,4).map(g=>g.gap),ko?['상세 브리프','레퍼런스 영상','예산 범위','제작 분담']:['详细 Brief','参考视频','预算区间','制作分工']);
+  assert.equal(run.report.status,'hold');
+  assert.equal(out.questions[3],p.intake.division);
+  assert.match(out.questions[5],ko?/별도 촬영/:/单独拍摄/);
+  assert.equal(out.businessTasks.length,10);
+  assert.equal(out.tasks.length,1);
+  const d={...emptyDraft(),brief:input.brief,name:'Inquiry'};
+  delete d.businessTasks; // old browser draft
+  const adopted=mergePlan(mergePlan(d,result,()=>crypto.randomUUID()),result,()=>crypto.randomUUID());
+  assert.equal(adopted.businessTasks.length,10);
+  const saved=normalizeStore({version:1,projects:[fromDraft(adopted)]}).projects[0];
+  assert.equal(saved.business.tasks.length,10);
+  assert.equal(nextFollowup(saved),out.businessTasks[0].title);
+  saved.business.tasks[0].done=true;
+  assert.equal(nextFollowup(saved),out.businessTasks[1].title);
+  assert.equal(saved.business.confirmedRevision,0);
+  assert.deepEqual(rankedTasks([saved]),[]);
+  saved.business.nextAction='manual';
+  assert.equal(nextFollowup(saved),'manual');
+  saved.phase='execution';
+  assert.equal(nextFollowup(saved),'');
+  assert.deepEqual(rankedTasks([saved]).map(t=>t.title),[p.tasks[0].title]);
+ }
+});
+test('flags for a budget or reference avoid repeated asks without sending field contents',async()=>{
+ const draft={...emptyDraft(),brief:input.brief,clientCap:'120001',referenceText:'https://example.invalid/private'};
+ const req=agentInput(draft,'zh');
+ assert.equal(req.budgetProvided,true);assert.equal(req.referenceProvided,true);
+ assert.doesNotMatch(JSON.stringify(req),/120001|private/);
+ const p=plan();p.intake.needBudget=p.intake.needReference=true;p.questions=[];p.deliverables[0].platform='TV';
+ const api=mockAPI([call(p),final(p)]);
+ const out=await runAgent(parseInput(req),env,api);
+ assert.deepEqual(out.plan.questions,[]);
+ assert.equal(out.run.report.status,'draft');
+ assert.doesNotMatch(api.bodies[0].input[1].content,/120001|private/);
+ const open=await assess(p);
+ assert.equal(open.plan.questions.length,2);assert.equal(open.run.report.status,'draft');
+ assert.equal(open.plan.businessTasks[1].due,null);
 });

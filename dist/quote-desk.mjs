@@ -1,5 +1,5 @@
 import {rateText} from './rate-copy.mjs';
-import {latestQuote,quoteCurrent,activeInquiry} from './business.mjs';
+import {latestQuote,quoteCurrent,activeInquiry,nextFollowup} from './business.mjs';
 
 const strings={
  zh:{
@@ -25,7 +25,7 @@ function stage(p,day){
  const q=latestQuote(p);
  if(!activeInquiry(p))return 'archive';
  if(!inQuotes(p))return 'new';
- if((p.business.draft&&p.business.draft.revision!==p.business.revision)||(q&&(!quoteCurrent(p,q)||q.validUntil<day)))return 'revise';
+ if((p.business.draft&&p.business.draft.revision!==p.business.revision)||(q&&(!quoteCurrent(p,q)||q.validUntil&&q.validUntil<day)))return 'revise';
  if(p.business.draft)return 'ready';
  if(!q)return 'ready';
  return p.business.status==='accepted'&&q.accepted?'accepted':'pending';
@@ -57,7 +57,7 @@ export function deskRows(projects,lang,filter,search,{today,money,esc,btn,b,u}){
   return `<article class="desk-grid desk-row">
    <div><h3>${esc(p.name)}</h3><p class="muted small">${esc(p.client||u.emptyMeta)}</p></div>
    <div><span class="badge">${status}</span></div><div>${q?`<strong>${money(q.amount,q.currency)}</strong><p class="muted small">V${q.number} · ${b[q.kind]}</p>`:'—'}</div>
-   <div class="small">${q?`${t.expiry} ${esc(q.validUntil)}`:'—'}${p.business.nextDate||p.business.nextAction?`<p class="muted">${t.next} ${esc(p.business.nextDate)} ${esc(p.business.nextAction)}</p>`:''}</div>
+   <div class="small">${q?.validUntil?`${t.expiry} ${esc(q.validUntil)}`:'—'}${p.business.nextDate||nextFollowup(p)?`<p class="muted">${t.next} ${esc(p.business.nextDate)} ${esc(nextFollowup(p))}</p>`:''}</div>
    ${btn(s==='new'?t.begin:t.action,'open-quote',true,`data-id="${esc(p.id)}"`)}</article>`;
  }).join('');
 }

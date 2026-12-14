@@ -90,3 +90,76 @@ test('report limits initial items, safely renders client material and provides e
  await expect(page.locator('.report-gaps li:visible')).toHaveCount(6);
  await expect(page.locator('.report-risk:visible')).toHaveCount(3);
 });
+
+for(const lang of ['zh','ko'])test(lang+' quotation checklist is editable, persistent and separate from the execution plan',async({page})=>{
+ const ko=lang==='ko';
+ const first=ko?'상세 브리프 요청':'索取详细 Brief',second=ko?'분담 확인':'确认分工';
+ const result=structuredClone(fixture);
+ result.plan.businessTasks=[first,second].map(title=>({title,priority:1,due:null,reason:'test'}));
+ result.run.report={status:'hold',businessTasks:2,tasks:3,other:0,videos:3,gaps:[],risks:[]};
+ await start(page);
+ if(ko){await page.locator('[data-language=ko]').click();await page.setViewportSize({width:390,height:844});}
+ await page.route('**/api/agent/plan',route=>route.fulfill({json:result}));
+ await page.locator('[data-action=ai-generate]').click();
+ await expect(page.locator('.prequote-plan')).toContainText(first);
+ await expect(page.locator('.execution-plan summary')).toContainText(ko?'제작 실행 업무':'执行待办');
+ await expect(page.locator('.execution-plan article').first()).toBeHidden();
+ await expect(page.locator('.report-stats dd')).toHaveCount(5);
+ await page.locator('[name=clientCap]').fill('40000');
+ await expect(page.locator('#report-stale')).toBeVisible();
+ await page.locator('[name=clientCap]').fill('');
+ await page.locator('[data-action=ai-apply]').click();
+ await expect(page.locator('[data-commercial-row]')).toHaveCount(2);
+ await expect(page.locator('[data-task-row]')).toHaveCount(3);
+ await page.locator('[name=commercial-title-1]').fill(second+' A');
+ for(let i=0;i<2;i++)await page.locator('#wizard button[type=submit]').click();
+ const box=page.locator('[data-commercial]').first();
+ await expect(page.locator('.commercial-checklist')).toContainText(second+' A');
+ await box.check();await expect(page.locator('.commercial-checklist h2')).toContainText('1/2');
+ await page.reload();await expect(box).toBeChecked();
+ await page.locator('[data-business-tab=quote]').click();
+ await expect(box).toBeChecked();
+ const saved=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).projects[0],key);
+ expect(saved.phase).toBe('business');expect(saved.business.tasks[0].done).toBe(true);
+ expect(saved.tasks).toHaveLength(3);expect(saved.tasks.every(t=>!t.done)).toBe(true);
+});
+
+for(const language of ['zh','ko'])test('client reply preview, cancellation and review · '+language,async({page})=>{
+ const ko=language==='ko',msg=ko?'참고 자료는 추후 전달하겠습니다.':'参考资料稍后发送。';
+ const input=structuredClone(fixture);
+ const {plan,run}=input;
+ plan.outreach={facts:[],zh:'您好',ko:'안녕하세요',recommendation:'test',tradeoff:'test'};
+ plan.businessTasks=[{group:'client',topic:'reference',title:'Reference',priority:1},{group:'internal',topic:'rates',title:'Costs',priority:2}];
+ run.report={status:'hold',businessTasks:2,tasks:3,other:0,videos:3,gaps:[{effect:'cost',gap:'Timing',question:plan.questions[0]}],risks:[]};
+ await start(page);
+ const q=sel=>page.locator(sel);
+ if(ko)await q('[data-language=ko]').click();
+ const first=await q('[name=brief]').inputValue();
+ await page.route('**/api/agent/plan',route=>{
+  const body=route.request().postDataJSON(),next=structuredClone(input);
+  if(body.brief!==first){
+   expect(body.brief).toBe(first+'\n\n'+(ko?'【고객 추가 답변】':'【客户补充】')+'\n'+msg);
+   next.plan.outreach.facts=[{topic:'reference',detail:msg,evidence:msg,pending:true}];
+   next.plan.businessTasks[0].state='waiting';
+   next.run.report.gaps=[];next.plan.questions=[];
+  }
+  return route.fulfill({json:next});
+ });
+ await q('[data-action=ai-generate]').click();
+ await q('[data-switch='+(ko?'zh':'ko')+']').click();
+ await expect(q('[data-reply]:visible')).toHaveValue(ko?'您好':'안녕하세요');
+ await q('[data-action=ai-apply]').click();
+ for(let i=0;i<2;i++)await q('#wizard button[type=submit]').click();
+ await expect(q('[data-group=internal]')).toContainText('Costs');
+ await q('[data-message]').fill(msg);await q('[data-out=analyze]').click();
+ await expect(q('.round-summary')).toContainText(msg);
+ await q('[data-out=drop]').click();await expect(q('[data-message]')).toHaveValue(msg);
+ await expect(q('.message-history')).toHaveCount(0);
+ await q('[data-out=analyze]').click();await q('[data-out=accept]').click();
+ await expect(q('.message-history')).toContainText(msg);
+ await page.reload();
+ await expect(q('[data-group=client] select')).toHaveValue('waiting');
+ await expect(q('#biz-requirements [name=brief]')).toHaveValue(first);
+ await q('[data-group=internal] select').selectOption('paused');await page.reload();
+ await expect(q('[data-group=internal] select')).toHaveValue('paused');
+});

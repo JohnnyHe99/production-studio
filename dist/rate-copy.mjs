@@ -1,5 +1,6 @@
 export const rateText={
  zh:{
+  cost:'内部成本',purpose:'单价用途',sale:'客户报价',
   title:'历史单价库',intro:'查找以前报过的价格，比较同一项费用在不同版本里的变化。',back:'返回报价管理',picker:'引用历史单价',
   privacy:'仅在当前浏览器读取和保存。原表、单价库不会发送给 AI。项目备份不含单价库，请单独备份。',
   import:'导入 Excel',manual:'手动新增',manage:'管理来源与备份',backup:'备份单价库',restore:'恢复单价库',remove:'删除',removeFile:'移除来源',
@@ -18,6 +19,7 @@ export const rateText={
   errors:{format:'无法读取，请选择未加密的 .xls 或 .xlsx 文件。',template:'未找到可用单价。请核对明细、单价及币种表头，勿只导入汇总页。',limits:'请分批导入，每次最多 8 份，每份最多 32 MB、6,000 行。复杂文件请精简后重试。',storage:'单价库读写失败，请检查浏览器存储权限和剩余空间。',invalid:'请检查单价、名称、日期、汇率或备份格式。',limit:'本次报价已达到费用行上限。'}
  },
  ko:{
+  cost:'내부 원가',purpose:'단가 용도',sale:'고객 견적',
   title:'이전 단가 목록',intro:'이전에 제시한 단가를 찾고 같은 항목의 버전별 금액을 비교하세요.',back:'견적 관리로 돌아가기',picker:'이전 단가 불러오기',
   privacy:'이 브라우저에서만 읽고 저장합니다. 원본과 단가 목록은 AI로 전송하지 않습니다. 단가는 프로젝트와 별도로 백업하세요.',
   import:'Excel 가져오기',manual:'단가 직접 추가',manage:'출처 및 백업 관리',backup:'단가 백업',restore:'단가 복원',remove:'삭제',removeFile:'출처 삭제',

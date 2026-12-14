@@ -49,9 +49,9 @@ export function customerDocument(q,lang,obsolete,{b,esc,money}){
  return `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
  <title>${t.title} V${q.number}</title><style>${style}</style>
- <main><header><b>STUDIO / ${t.title}</b><span>${b[q.kind]} · V${q.number} · ${q.currency}</span></header>
+ <main><header><b>S / ${t.title}</b><span>${b[q.kind]} · V${q.number} · ${q.currency}</span></header>
  ${obsolete?`<p>${t.stale}</p>`:''}<h1>${esc(q.projectName||t.title)}</h1>
- ${q.customer?`<p>${t.client}　${esc(q.customer)}</p>`:''}<p>${b.validUntil}　${esc(q.validUntil)}</p>
+ ${q.customer?`<p>${t.client}　${esc(q.customer)}</p>`:''}${q.validUntil?`<p>${b.validUntil}　${esc(q.validUntil)}</p>`:''}
  ${details}${sum(b.amount,fmt(q.amount),'total')}
  ${x?.fx?sum(fee.ref+' (1 '+x.fx+' = '+x.exchange+' '+q.currency+')',money(x.converted,x.fx)):''}
  ${terms.filter(([k])=>q[k]).map(([k,name])=>`<h2>${name}</h2><p>${esc(q[k])}</p>`).join('')}
@@ -60,7 +60,7 @@ export function customerDocument(q,lang,obsolete,{b,esc,money}){
 
 export function showCustomerVersion(p,id,lang,ui){
  const q=p.business.quotes.find(x=>x.id===id);if(!q)return;
- const old=q!==latestQuote(p)||q.validUntil<ui.today()||p.phase==='business'&&(!quoteCurrent(p,q)||['lost','paused'].includes(p.business.status));
+ const old=q!==latestQuote(p)||q.validUntil&&q.validUntil<ui.today()||p.phase==='business'&&(!quoteCurrent(p,q)||['lost','paused'].includes(p.business.status));
  const t=texts[lang],dialog=document.querySelector('#editor');
  dialog.classList.add('print-dialog');
  dialog.setAttribute('aria-label',t.preview);
